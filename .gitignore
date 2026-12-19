@@ -1,0 +1,25 @@
+# dependencies
+/node_modules
+
+# next
+/.next
+/out
+
+# env & secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# vercel / convex
+.vercel
+.convex
+
+# aset pribadi (tidak ikut repo kode)
+.freebuff/Contoh
+.freebuff/Flowchart
+.freebuff/Mokup SuperAdmin
+
+# misc
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
