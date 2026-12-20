@@ -62,8 +62,8 @@ export default function Hero() {
                 <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </Link>
-            <Link href="/dashboard" className="btn-ghost">
-              Coba Trial (Tanpa Database)
+            <Link href="/sign-up" className="btn-ghost">
+              Belum punya akun? Buat Akun
             </Link>
           </div>
 

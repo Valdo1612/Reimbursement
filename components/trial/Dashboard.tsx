@@ -4,14 +4,18 @@ import { useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import Link from "next/link";
 import {
+  canEditRequest,
   menusByRole,
   roleLabel,
+  type Kategori,
   type Role,
   type TrialRequest,
   type TrialUser,
 } from "@/lib/demo";
 import { RequestTable } from "./RequestTable";
 import SuperAdmin from "./SuperAdmin";
+import ApprovalPanel from "./ApprovalPanel";
+import RequestForm, { type NewRequestDraft } from "./RequestForm";
 
 export type DashboardProps = {
   user: TrialUser;
@@ -21,6 +25,7 @@ export type DashboardProps = {
   onLogout: () => void;
   onUpdateUser: (id: string, patch: Partial<TrialUser>) => void;
   onUpdateRequest: (id: string, patch: Partial<TrialRequest>) => void;
+  onAddRequest: (draft: NewRequestDraft) => void;
   onAddDivision: (name: string) => string | null;
   onRemoveDivision: (name: string) => void;
 };
@@ -255,6 +260,7 @@ export default function Dashboard({
   onLogout,
   onUpdateUser,
   onUpdateRequest,
+  onAddRequest,
   onAddDivision,
   onRemoveDivision,
 }: DashboardProps) {
@@ -264,6 +270,8 @@ export default function Dashboard({
   const [activeMenu, setActiveMenu] = useState<string>(
     () => visibleMenus[0]?.key ?? roleMenus[0]?.key ?? "home",
   );
+  const [formKategori, setFormKategori] = useState<Kategori | null>(null);
+  const [editing, setEditing] = useState<TrialRequest | null>(null);
 
   const activeDef = visibleMenus.find((m) => m.key === activeMenu) ?? visibleMenus[0] ?? null;
   const activeKey = activeDef?.key ?? "";
@@ -280,82 +288,18 @@ export default function Dashboard({
       .slice(0, 2)
       .toUpperCase() || "U";
 
+  const isApprovalPanel = (role === "hrd" || role === "finance") && (activeKey === "approval" || activeKey === "reject");
+  const canCreate = activeKey === "pengajuan" && role !== "superadmin";
+
   function renderActions(r: TrialRequest): ReactNode {
-    if (role === "hrd" && activeKey === "approval" && r.status === "pending_hrd") {
-      return (
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateRequest(r.id, { status: "pending_finance", rejectedBy: undefined })
-            }
-            className={`${pill} bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-400/25`}
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            onClick={() => onUpdateRequest(r.id, { status: "rejected", rejectedBy: "HRD" })}
-            className={`${pill} bg-red-400/15 text-red-300 ring-1 ring-red-400/30 hover:bg-red-400/25`}
-          >
-            Reject
-          </button>
-        </div>
-      );
-    }
-
-    if (role === "hrd" && activeKey === "reject" && r.status === "rejected") {
+    if (role === "pekerja" && canEditRequest(r)) {
       return (
         <button
           type="button"
-          onClick={() =>
-            onUpdateRequest(r.id, { status: "pending_hrd", rejectedBy: undefined })
-          }
+          onClick={() => setEditing(r)}
           className={`${pill} bg-gold/15 text-gold-soft ring-1 ring-gold/30 hover:bg-gold/25`}
         >
-          Cancel Reject
-        </button>
-      );
-    }
-
-    if (role === "finance" && activeKey === "approval" && r.status === "pending_finance") {
-      return (
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateRequest(r.id, { status: "approved_finance", rejectedBy: undefined })
-            }
-            className={`${pill} bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-400/25`}
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            onClick={() => onUpdateRequest(r.id, { status: "rejected", rejectedBy: "Finance" })}
-            className={`${pill} bg-red-400/15 text-red-300 ring-1 ring-red-400/30 hover:bg-red-400/25`}
-          >
-            Reject
-          </button>
-        </div>
-      );
-    }
-
-    if (
-      role === "finance" &&
-      activeKey === "reject" &&
-      r.status === "rejected" &&
-      r.rejectedBy === "Finance"
-    ) {
-      return (
-        <button
-          type="button"
-          onClick={() =>
-            onUpdateRequest(r.id, { status: "pending_finance", rejectedBy: undefined })
-          }
-          className={`${pill} bg-gold/15 text-gold-soft ring-1 ring-gold/30 hover:bg-gold/25`}
-        >
-          Cancel Reject
+          Edit Pengajuan
         </button>
       );
     }
@@ -506,6 +450,7 @@ export default function Dashboard({
               requests={requests}
               divisions={divisions}
               onUpdateUser={onUpdateUser}
+              onUpdateRequest={onUpdateRequest}
               onAddDivision={onAddDivision}
               onRemoveDivision={onRemoveDivision}
             />
@@ -515,28 +460,103 @@ export default function Dashboard({
             </p>
           )
         ) : activeDef ? (
-          <>
-            <StatCards stats={stats} />
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-base font-semibold">{activeDef.label}</h2>
-              <span className="text-[11px] text-white/40">
-                {rows.length} data · data contoh mode trial
-              </span>
-            </div>
-            <div className="mt-3">
-              <RequestTable
-                rows={rows}
-                renderActions={renderActions}
-                emptyText={
-                  role === "pekerja"
-                    ? "Belum ada pengajuan pada kategori ini untuk akun Anda."
-                    : "Belum ada data pada menu ini."
-                }
-              />
-            </div>
-          </>
+          isApprovalPanel ? (
+            <ApprovalPanel
+              role={role as "hrd" | "finance"}
+              menuKey={activeKey as "approval" | "reject"}
+              requests={requests}
+              onUpdateRequest={onUpdateRequest}
+            />
+          ) : (
+            <>
+              <StatCards stats={stats} />
+
+              {canCreate ? (
+                <div className="glass mt-5 rounded-2xl p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-semibold">
+                        Buat Pengajuan Baru
+                      </h2>
+                      <p className="mt-0.5 text-[11px] text-white/45">
+                        Pilih kategori. Form isian mengikuti Form Master Reimburse / Budgeting.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFormKategori("Reimburse")}
+                        className="rounded-2xl bg-gradient-to-r from-orange-400 to-orange-600 px-4 py-2.5 text-xs font-bold tracking-wide text-white uppercase shadow-[0_12px_30px_-14px_rgba(251,146,60,0.9)] transition-transform hover:-translate-y-0.5"
+                      >
+                        + Reimburse
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormKategori("Budgeting")}
+                        className="rounded-2xl bg-gradient-to-r from-violet-500 to-violet-700 px-4 py-2.5 text-xs font-bold tracking-wide text-white uppercase shadow-[0_12px_30px_-14px_rgba(139,92,246,0.9)] transition-transform hover:-translate-y-0.5"
+                      >
+                        + Budgeting
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-semibold">{activeDef.label}</h2>
+                <span className="text-[11px] text-white/40">
+                  {rows.length} data · data contoh mode trial
+                </span>
+              </div>
+              <div className="mt-3">
+                <RequestTable
+                  rows={rows}
+                  renderActions={renderActions}
+                  emptyText={
+                    role === "pekerja"
+                      ? "Belum ada pengajuan pada kategori ini untuk akun Anda."
+                      : "Belum ada data pada menu ini."
+                  }
+                />
+              </div>
+            </>
+          )
         ) : null}
       </main>
+
+      {formKategori ? (
+        <RequestForm
+          kategori={formKategori}
+          user={user}
+          onCancel={() => setFormKategori(null)}
+          onSubmit={(draft) => {
+            onAddRequest(draft);
+            setFormKategori(null);
+          }}
+        />
+      ) : null}
+
+      {editing ? (
+        <RequestForm
+          kategori={editing.kategori}
+          user={user}
+          initial={editing}
+          onCancel={() => setEditing(null)}
+          onSubmit={(draft) => {
+            onUpdateRequest(editing.id, {
+              keperluan: draft.keperluan,
+              nik: draft.nik,
+              tanggalPengeluaran: draft.tanggalPengeluaran,
+              items: draft.items,
+              nominal: draft.items.reduce((sum, it) => sum + it.nominal, 0),
+              ...(editing.status === "rejected"
+                ? { status: "pending_hrd" as const, rejectedBy: undefined }
+                : {}),
+            });
+            setEditing(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

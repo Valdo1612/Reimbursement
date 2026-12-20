@@ -78,8 +78,23 @@ export type RequestStatus =
   | "rejected";
 
 export type Kategori = "Reimburse" | "Budgeting";
-export type RejectedBy = "HRD" | "Finance";
+export type RejectedBy = "HRD" | "Finance" | "Super Admin";
 export type Tone = "amber" | "green" | "red" | "blue" | "gold";
+
+export type RequestItem = {
+  id: string;
+  tanggal: string;
+  /** b2 — Transport, Konsumsi, Green Fee, Entertainment, atau lainnya. */
+  jenis: string;
+  /** b3 — deskripsi, atau jenis detail untuk Transport (Bensin Motor, Tol, dll.). */
+  deskripsi: string;
+  qty: number;
+  /** Harga satuan (besaran angka). Nominal = qty x satuan. */
+  satuan: number;
+  nominal: number;
+  /** b6 — nama file bukti, atau "Tidak ada bukti — tunai". */
+  bukti?: string;
+};
 
 export type TrialRequest = {
   id: string;
@@ -89,11 +104,14 @@ export type TrialRequest = {
   divisi: string;
   kategori: Kategori;
   keperluan: string;
+  nik?: string;
+  tanggalPengeluaran?: string;
   nominal: number;
   status: RequestStatus;
   rejectedBy?: RejectedBy;
   bukti?: string;
   tanggal: string;
+  items?: RequestItem[];
 };
 
 export type TrialUser = {
@@ -114,6 +132,82 @@ export type TrialUser = {
 
 export function formatRupiah(nominal: number): string {
   return "Rp " + Math.round(nominal).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+// ---------------------------------------------------------------------------
+// Isian form pengajuan (Flowchart 3)
+// ---------------------------------------------------------------------------
+
+export const JENIS_PENGELUARAN = ["Transport", "Konsumsi", "Green Fee", "Entertainment"] as const;
+export const TRANSPORT_DETAIL = ["Bensin Motor", "Bensin Mobil", "Tol", "Parkir"] as const;
+export const ENTERTAINMENT_DETAIL = [
+  "Karaoke Masterpiece",
+  "Cabin",
+  "The Hall",
+] as const;
+export const LAINNYA = "Lainnya";
+export const TANPA_BUKTI = "Tidak ada bukti — tunai";
+
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+
+/** Tanggal ISO (YYYY-MM-DD) ke tampilan 21/12/2026. */
+export function formatTanggal(iso: string): string {
+  if (!iso) return "-";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
+function todayIso(): string {
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${mm}-${dd}`;
+}
+
+export function today(): string {
+  return todayIso();
+}
+
+/** Format nomor form: XXXXX/UAS/RMB.V/YY (Reimburse) atau XXXXX/UAS/RAB.V/YY (Budgeting). */
+export function formatNomor(urut: number, kategori: Kategori, dateIso: string): string {
+  const [y, m] = dateIso.split("-");
+  const roman = ROMAN[Math.max(0, Math.min(11, Number(m) - 1))];
+  const kode = kategori === "Reimburse" ? "RMB" : "RAB";
+  return `${String(urut).padStart(5, "0")}/UAS/${kode}.${roman}/${y.slice(-2)}`;
+}
+
+/** Placeholder saat form masih terbuka: [Otomatis]/UAS/RMB.V/26 */
+export function nomorPlaceholder(kategori: Kategori, dateIso: string = todayIso()): string {
+  return formatNomor(0, kategori, dateIso).replace("00000", "[Otomatis]");
+}
+
+/** Nomor urut berikutnya per kategori per tahun. (Di mode final dihitung di backend.) */
+export function nextNomor(requests: TrialRequest[], kategori: Kategori, dateIso: string): string {
+  const year = dateIso.slice(-2);
+  const kode = kategori === "Reimburse" ? "RMB" : "RAB";
+  let max = 0;
+  for (const r of requests) {
+    if (r.kategori !== kategori) continue;
+    const m = r.no.match(/^(\d{5})\/UAS\/(RMB|RAB)\.[IVX]+\/(\d{2})$/);
+    if (m && m[2] === kode && m[3] === year) max = Math.max(max, Number(m[1]));
+  }
+  return formatNomor(max + 1, kategori, dateIso);
+}
+
+/** Status setelah disetujui pada tahap peran tertentu. */
+export function nextStage(role: "hrd" | "finance"): RequestStatus {
+  return role === "hrd" ? "pending_finance" : "approved_finance";
+}
+
+/** Status setelah Super Admin approve dari Pending List: lanjut ke tahap berikutnya. */
+export function nextStageSuperAdmin(r: TrialRequest): RequestStatus {
+  return r.status === "pending_hrd" ? "pending_finance" : "approved_finance";
+}
+
+/** Pengajuan milik pekerja masih boleh diedit selama belum dibayar / selesai. */
+export function canEditRequest(r: TrialRequest): boolean {
+  return r.status === "pending_hrd" || r.status === "pending_finance" || r.status === "rejected";
 }
 
 export function statusLabel(r: TrialRequest): string {

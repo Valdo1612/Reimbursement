@@ -5,6 +5,7 @@ import {
   FINANCE_DIVISION,
   HRD_DIVISION,
   menusByRole,
+  nextStageSuperAdmin,
   roleLabel,
   roles,
   type Role,
@@ -19,6 +20,7 @@ export type SuperAdminProps = {
   requests: TrialRequest[];
   divisions: string[];
   onUpdateUser: (id: string, patch: Partial<TrialUser>) => void;
+  onUpdateRequest: (id: string, patch: Partial<TrialRequest>) => void;
   onAddDivision: (name: string) => string | null;
   onRemoveDivision: (name: string) => void;
 };
@@ -46,22 +48,7 @@ export default function SuperAdmin(props: SuperAdminProps) {
   if (props.panel === "home") return <HomePanel requests={props.requests} />;
   if (props.panel === "account") return <AccountPanel {...props} />;
   if (props.panel === "pending") {
-    return (
-      <div className="mt-5">
-        <h2 className="font-display text-base font-semibold">Pending List</h2>
-        <p className="mt-1 text-[11px] text-white/40">
-          Pengajuan yang belum selesai di-approve HRD atau Finance.
-        </p>
-        <div className="mt-3">
-          <RequestTable
-            rows={props.requests.filter(
-              (r) => r.status === "pending_hrd" || r.status === "pending_finance",
-            )}
-            emptyText="Tidak ada pengajuan pending."
-          />
-        </div>
-      </div>
-    );
+    return <PendingPanel requests={props.requests} onUpdateRequest={props.onUpdateRequest} />;
   }
   return (
     <div className="mt-5">
@@ -72,6 +59,258 @@ export default function SuperAdmin(props: SuperAdminProps) {
       <div className="mt-3">
         <RequestTable rows={props.requests} emptyText="Belum ada pengajuan." />
       </div>
+    </div>
+  );
+}
+
+/** Pending List: Super Admin boleh langsung Approve / Reject per baris atau massal. */
+function PendingPanel({
+  requests,
+  onUpdateRequest,
+}: {
+  requests: TrialRequest[];
+  onUpdateRequest: (id: string, patch: Partial<TrialRequest>) => void;
+}) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState<{ kind: "approve" | "reject"; ids: string[] } | null>(
+    null,
+  );
+  const [message, setMessage] = useState<string | null>(null);
+
+  const rows = requests.filter(
+    (r) => r.status === "pending_hrd" || r.status === "pending_finance",
+  );
+  const visibleIds = rows.map((r) => r.id);
+  const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
+
+  const pillBtn =
+    "rounded-full px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors";
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allChecked) visibleIds.forEach((id) => next.delete(id));
+      else visibleIds.forEach((id) => next.add(id));
+      return next;
+    });
+  }
+
+  function applyConfirm() {
+    if (!confirm) return;
+    const { kind, ids } = confirm;
+    let approvedToFinance = 0;
+    let approvedFinal = 0;
+    for (const id of ids) {
+      const r = requests.find((x) => x.id === id);
+      if (!r) continue;
+      if (kind === "approve") {
+        const next = nextStageSuperAdmin(r);
+        if (next === "pending_finance") approvedToFinance += 1;
+        else approvedFinal += 1;
+        onUpdateRequest(id, { status: next, rejectedBy: undefined });
+      } else {
+        onUpdateRequest(id, { status: "rejected", rejectedBy: "Super Admin" });
+      }
+    }
+    setMessage(
+      kind === "approve"
+        ? `Super Admin approve ${ids.length} pengajuan: ${approvedToFinance} lanjut ke Approval Finance, ${approvedFinal} siap dibayar.`
+        : `Super Admin reject ${ids.length} pengajuan. Status menjadi "Ditolak Super Admin" dan Cancel Reject tersedia di menu HRD/Finance.`,
+    );
+    setSelected(new Set());
+    setConfirm(null);
+  }
+
+  return (
+    <div className="mt-5">
+      <h2 className="font-display text-base font-semibold">Pending List</h2>
+      <p className="mt-1 text-[11px] text-white/40">
+        Pengajuan yang belum selesai di-approve HRD atau Finance. Super Admin dapat langsung
+        Approve atau Reject dari sini.
+      </p>
+
+      {message ? (
+        <p
+          role="status"
+          className="mt-3 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-xs text-emerald-200"
+        >
+          {message}
+        </p>
+      ) : null}
+
+      <div className="glass-strong mt-3 overflow-hidden rounded-3xl">
+        <div className="flex flex-wrap items-center gap-3 border-b border-gold/10 px-4 py-3 sm:px-5">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-white/65">
+            <input
+              type="checkbox"
+              checked={allChecked}
+              onChange={toggleAll}
+              className="h-4 w-4 accent-[#f6b51e]"
+            />
+            Check seluruh list
+          </label>
+          <span className="text-[11px] text-white/40">
+            {selected.size} baris dipilih · {rows.length} data
+          </span>
+          {selected.size > 0 ? (
+            <div className="ml-auto flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirm({ kind: "approve", ids: [...selected] })}
+                className={`${pillBtn} bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-400/25`}
+              >
+                ✓ Approve {selected.size} list
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirm({ kind: "reject", ids: [...selected] })}
+                className={`${pillBtn} bg-red-400/15 text-red-300 ring-1 ring-red-400/30 hover:bg-red-400/25`}
+              >
+                ✕ Reject {selected.size} list
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[880px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-gold/10 text-[11px] tracking-wider text-white/40 uppercase">
+                <th className="w-10 px-4 py-3 font-medium">
+                  <span className="sr-only">Pilih</span>
+                </th>
+                <th className="px-4 py-3 font-medium">Nomor Pengajuan</th>
+                <th className="px-4 py-3 font-medium">Nama / Divisi</th>
+                <th className="px-4 py-3 font-medium">Kategori</th>
+                <th className="px-4 py-3 font-medium">Keperluan</th>
+                <th className="px-4 py-3 font-medium">Total Nominal</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-white/45">
+                    Tidak ada pengajuan pending.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r) => {
+                  const checked = selected.has(r.id);
+                  return (
+                    <tr
+                      key={r.id}
+                      className={`border-b border-white/[0.04] transition-colors last:border-0 hover:bg-white/[0.03] ${
+                        checked ? "bg-gold/[0.05]" : ""
+                      }`}
+                    >
+                      <td className="px-4 py-3.5 align-top">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggle(r.id)}
+                          aria-label={`Pilih pengajuan ${r.no}`}
+                          className="mt-0.5 h-4 w-4 accent-[#f6b51e]"
+                        />
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <p className="font-mono text-xs text-gold-soft">{r.no}</p>
+                        <p className="mt-1 text-[11px] text-white/35">{r.tanggal}</p>
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <p className="font-medium text-white/90">{r.nama}</p>
+                        <p className="text-[11px] text-white/45">{r.divisi}</p>
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-[11px] whitespace-nowrap ring-1 ${
+                            r.kategori === "Reimburse"
+                              ? "bg-sky-400/10 text-sky-300 ring-sky-400/25"
+                              : "bg-violet-400/10 text-violet-300 ring-violet-400/25"
+                          }`}
+                        >
+                          {r.kategori}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 align-top text-white/65">{r.keperluan}</td>
+                      <td className="px-4 py-3.5 align-top font-semibold whitespace-nowrap text-white/90">
+                        {"Rp " + Math.round(r.nominal).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")}
+                      </td>
+                      <td className="px-4 py-3.5 align-top text-[11px] text-white/60">
+                        {r.status === "pending_hrd"
+                          ? "Menunggu Approval HRD"
+                          : "Disetujui HRD — menunggu Approval Finance"}
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setConfirm({ kind: "approve", ids: [r.id] })}
+                            className={`${pillBtn} bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-400/25`}
+                          >
+                            ✓ Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirm({ kind: "reject", ids: [r.id] })}
+                            className={`${pillBtn} bg-red-400/15 text-red-300 ring-1 ring-red-400/30 hover:bg-red-400/25`}
+                          >
+                            ✕ Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {confirm ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sa-confirm-title"
+        >
+          <div className="glass-strong w-full max-w-md rounded-3xl p-6 text-center shadow-[0_40px_90px_-40px_rgba(246,181,30,0.55)]">
+            <p id="sa-confirm-title" className="font-display text-xl leading-snug font-bold text-gold-soft">
+              {confirm.kind === "approve"
+                ? "“Yakin kah Anda untuk meng-approve list ini ?”"
+                : "“Yakin kah Anda untuk meng-reject list ini ?”"}
+            </p>
+            <p className="mt-2 text-xs text-white/50">{confirm.ids.length} pengajuan dipilih.</p>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={applyConfirm}
+                className={
+                  confirm.kind === "reject"
+                    ? "inline-flex items-center justify-center rounded-full bg-gradient-to-r from-red-400 to-red-600 px-4 py-3 text-sm font-semibold text-white transition-transform hover:-translate-y-0.5"
+                    : "btn-gold"
+                }
+              >
+                {confirm.kind === "approve" ? "Yes Accept" : "Yes Reject"}
+              </button>
+              <button type="button" onClick={() => setConfirm(null)} className="btn-ghost">
+                No, I don&apos;t
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

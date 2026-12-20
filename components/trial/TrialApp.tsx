@@ -5,11 +5,14 @@ import {
   DEFAULT_DIVISIONS,
   initialRequests,
   initialUsers,
+  nextNomor,
+  today,
   type TrialRequest,
   type TrialUser,
 } from "@/lib/demo";
 import { SignInScreen, SignUpScreen, type SignUpPayload } from "./AuthScreens";
 import Dashboard from "./Dashboard";
+import type { NewRequestDraft } from "./RequestForm";
 
 export type TrialScreen = "signin" | "signup" | "app";
 
@@ -95,6 +98,30 @@ export default function TrialApp({ initialScreen }: { initialScreen: TrialScreen
     setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   }
 
+  function addRequest(draft: NewRequestDraft) {
+    if (!currentUser) return;
+    const dateIso = today();
+    const owner = currentUser;
+    setRequests((prev) => {
+      const req: TrialRequest = {
+        id: `r-${Date.now()}`,
+        no: nextNomor(prev, draft.kategori, dateIso),
+        ownerUsername: owner.username,
+        nama: owner.nama,
+        divisi: owner.division,
+        kategori: draft.kategori,
+        keperluan: draft.keperluan,
+        nik: draft.nik,
+        tanggalPengeluaran: draft.tanggalPengeluaran,
+        nominal: draft.items.reduce((sum, it) => sum + it.nominal, 0),
+        status: "pending_hrd",
+        tanggal: dateIso,
+        items: draft.items,
+      };
+      return [req, ...prev];
+    });
+  }
+
   function addDivision(name: string): string | null {
     const clean = name.trim();
     if (!clean) return "Nama divisi tidak boleh kosong.";
@@ -119,6 +146,7 @@ export default function TrialApp({ initialScreen }: { initialScreen: TrialScreen
         onLogout={handleLogout}
         onUpdateUser={updateUser}
         onUpdateRequest={updateRequest}
+        onAddRequest={addRequest}
         onAddDivision={addDivision}
         onRemoveDivision={removeDivision}
       />
