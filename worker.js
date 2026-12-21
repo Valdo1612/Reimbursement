@@ -1,5 +1,5 @@
 // ASNET Reimburse & Budgeting — reverse proxy + filter keamanan di edge Cloudflare.
-// Domain publik: https://rmbrab.asnet.workers.dev (cadangan: https://rmbrab.revaldoovaldo.workers.dev)
+// Domain publik: https://rmbrab.uasnet.workers.dev
 // Semua request valid diteruskan ke https://reimbursementbudgetingasnet.vercel.app
 const UPSTREAM = "https://reimbursementbudgetingasnet.vercel.app";
 const UPSTREAM_HOST = "reimbursementbudgetingasnet.vercel.app";
