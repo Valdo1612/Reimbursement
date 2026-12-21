@@ -24,3 +24,5 @@ AGENTS.md
 *.tsbuildinfo
 next-env.d.ts
 .DS_Store
+
+.wrangler/
