@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useClerk } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
@@ -414,6 +414,38 @@ function ProfilePanel({ user, onSaved }: { user: AppUser; onSaved: () => Promise
   const [phone, setPhone] = useState(user.phone ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
+  const [sigBusy, setSigBusy] = useState(false);
+  const [sigMsg, setSigMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
+  const sigEligible =
+    user.division === "Human Resource [HRD]" ||
+    user.division === "Finance" ||
+    user.role === "hrd" ||
+    user.role === "finance" ||
+    user.role === "hrd_finance";
+
+  async function uploadSignature(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) return;
+    setSigMsg(null);
+    setSigBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set("signature", file);
+      const res = await fetch("/api/me/signature", { method: "POST", body: fd });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setSigMsg({ text: data.error || "Gagal menyimpan tanda tangan.", tone: "error" });
+        e.target.value = "";
+        return;
+      }
+      setSigMsg({ text: "Tanda tangan tersimpan.", tone: "ok" });
+      await onSaved();
+    } catch {
+      setSigMsg({ text: "Tidak dapat menghubungi server.", tone: "error" });
+    } finally {
+      setSigBusy(false);
+    }
+  }
 
   async function save() {
     if (!phone.trim()) {
@@ -502,13 +534,29 @@ function ProfilePanel({ user, onSaved }: { user: AppUser; onSaved: () => Promise
               </a>
             </>
           ) : (
-            <p className="mt-2 text-xs text-red-400">Tanda tangan belum ada. Hubungi Super Admin.</p>
+            <p className="mt-2 text-xs text-red-400">Tanda tangan belum ada. Unggah di bawah ini.</p>
           )
         ) : (
           <p className="mt-2 text-xs muted">
             Khusus Divisi Human Resource [HRD] dan Finance. Divisi Anda: <b>{user.division}</b>.
           </p>
         )}
+        {sigEligible ? (
+          <div className="mt-4">
+            <label htmlFor="profile-signature" className="mb-1.5 block text-[11px] font-medium muted">
+              Upload / Ganti Tanda Tangan (PNG/JPG/WEBP, maks. 2 MB)
+            </label>
+            <input
+              id="profile-signature"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={sigBusy}
+              onChange={(e) => void uploadSignature(e)}
+              className="field2 text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-gold/20 file:px-2 file:py-1 file:text-[10px] file:font-semibold file:text-gold-soft"
+            />
+            {sigMsg ? <Toast message={sigMsg.text} tone={sigMsg.tone} /> : null}
+          </div>
+        ) : null}
         <div className="mt-5 rounded-2xl border p-3 text-[11px] muted" style={{ borderColor: "var(--line)" }}>
           <p>Peran: <b>{roleLabel[user.role]}</b></p>
           {user.financeSameAsHRD !== null ? (

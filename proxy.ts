@@ -1,5 +1,5 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
 
 const clerk = clerkMiddleware();
 
@@ -69,7 +69,32 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
       );
     }
   }
-  return clerk(req, event);
+  return clerk(withPublicHost(req), event);
+}
+
+/**
+ * Worker Cloudflare mengirim domain publik lewat header "x-asnet-host".
+ * Clerk memakai origin request untuk redirect handshake/SSO, jadi URL request
+ * diganti ke domain publik agar browser tidak terlempar ke domain Vercel.
+ * Body request asli tidak disentuh; handler tetap menerima request asli.
+ */
+function withPublicHost(req: NextRequest): NextRequest {
+  const raw = req.headers.get("x-asnet-host");
+  if (!raw) return req;
+  const publicHost = raw.split(",")[0].trim();
+  if (!publicHost) return req;
+  try {
+    const url = new URL(req.url);
+    if (url.host === publicHost) return req;
+    url.host = publicHost;
+    url.protocol = "https:";
+    const headers = new Headers(req.headers);
+    headers.set("x-forwarded-host", publicHost);
+    headers.set("host", publicHost);
+    return new NextRequest(url, { method: req.method, headers });
+  } catch {
+    return req;
+  }
 }
 
 export const config = {

@@ -100,6 +100,8 @@ export default {
     headers.set("host", UPSTREAM_HOST);
     headers.set("x-forwarded-host", incoming.host);
     headers.set("x-forwarded-proto", "https");
+    // Header khusus agar aplikasi (Clerk redirect/handshake) memakai domain publik worker.
+    headers.set("x-asnet-host", incoming.host);
     const origin = headers.get("origin");
     if (origin && origin !== UPSTREAM) {
       headers.set("origin", UPSTREAM);
