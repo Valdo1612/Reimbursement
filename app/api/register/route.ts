@@ -86,8 +86,13 @@ export async function POST(req: Request) {
   const client = await clerkClient();
   let clerkUserId: string;
   try {
-    // Username bebas (boleh titik) disimpan di Neon. Clerk memakai email + password.
+    // Username tampilan bebas (boleh titik) disimpan di Neon. Clerk butuh username huruf/angka/-/_.
+    const safeUsername =
+      (username.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 30) || "user") +
+      "_" +
+      Math.random().toString(36).slice(2, 6);
     const created = await client.users.createUser({
+      username: safeUsername,
       emailAddress: [email],
       password,
       firstName: nama.split(" ")[0] || undefined,
