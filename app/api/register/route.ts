@@ -86,8 +86,8 @@ export async function POST(req: Request) {
   const client = await clerkClient();
   let clerkUserId: string;
   try {
+    // Username bebas (boleh titik) disimpan di Neon. Clerk memakai email + password.
     const created = await client.users.createUser({
-      username,
       emailAddress: [email],
       password,
       firstName: nama.split(" ")[0] || undefined,
@@ -97,7 +97,9 @@ export async function POST(req: Request) {
     });
     clerkUserId = created.id;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Gagal membuat akun login.";
+    const e = err as { errors?: { longMessage?: string; message?: string }[]; message?: string; clerkTraceId?: string };
+    const msg = e.errors?.[0]?.longMessage || e.errors?.[0]?.message || e.message || "Gagal membuat akun login.";
+    console.error("Clerk createUser gagal:", msg, e.clerkTraceId || "");
     return NextResponse.json({ error: `Gagal membuat akun: ${msg}` }, { status: 400 });
   }
 
