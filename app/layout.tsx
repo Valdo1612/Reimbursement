@@ -25,11 +25,11 @@ export const metadata: Metadata = {
   },
   description:
     "Aplikasi Reimburse & Budgeting PT. Usaha Adi Sanggoro (ASNET). Ajukan, setujui, dan pantau status klaim secara realtime.",
-  applicationName: "ASNET",
+  applicationName: "ASNET Reimb.&Budget.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "ASNET",
+    title: "ASNET Reimb.&Budget.",
   },
   formatDetection: { telephone: false },
   icons: {

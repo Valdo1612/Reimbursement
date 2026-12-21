@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ASNET — Reimburse & Budgeting",
-    short_name: "ASNET",
+    name: "ASNET Reimb.&Budget.",
+    short_name: "ASNET Reimb.&Budget.",
     description:
       "Aplikasi Reimburse & Budgeting PT. Usaha Adi Sanggoro (ASNET). Ajukan, setujui, dan pantau status klaim secara realtime.",
     id: "/",

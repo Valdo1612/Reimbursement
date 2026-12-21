@@ -18,6 +18,7 @@ import {
 import RequestForm from "./RequestForm";
 import ApprovalPanel from "./ApprovalPanel";
 import SuperAdmin, { type AccountRow } from "./SuperAdmin";
+import InstallAppButton from "./InstallAppButton";
 import { Avatar, PressButton, ProgressIndicators, ThemeToggle, Toast } from "./Ui";
 
 type MenuKey = string;
@@ -321,6 +322,7 @@ export default function Dashboard() {
               <button type="button" onClick={() => void doSignOut()} className="btn3d ghost sm lg:hidden">
                 Keluar
               </button>
+              {me.role !== "superadmin" ? <InstallAppButton /> : null}
             </div>
           </div>
 

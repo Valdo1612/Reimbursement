@@ -1,5 +1,5 @@
 /* ASNET service worker — app shell + static cache */
-const CACHE = "asnet-shell-v1";
+const CACHE = "asnet-shell-v2";
 const SHELL = ["/", "/sign-in", "/sign-up", "/dashboard"];
 const STATIC_PREFIXES = ["/_next/static/", "/icons/", "/logo", "/icon-"];
 
