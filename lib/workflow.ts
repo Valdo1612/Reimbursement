@@ -88,7 +88,7 @@ async function regeneratePdf(requestId: string): Promise<void> {
        where u.id = any($1::uuid[])`,
       [actorIds],
     );
-    for (const s of sigRows) signatures[s.id] = new Uint8Array(s.data);
+    for (const s of sigRows) signatures[s.id] = Uint8Array.from(s.data);
   }
 
   const last = history[history.length - 1];

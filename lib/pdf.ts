@@ -103,7 +103,7 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
 
-  const logo = await pdf.embedJpg(Buffer.from(LOGO_JPG_BASE64, "base64"));
+  const logo = await pdf.embedJpg(new Uint8Array(Buffer.from(LOGO_JPG_BASE64, "base64")));
   const sigImages = new Map<string, PDFImage>();
   for (const [actorId, bytes] of Object.entries(input.signatures)) {
     try {

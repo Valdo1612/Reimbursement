@@ -5,7 +5,7 @@ import { ConvexProvider, ConvexReactClient } from "convex/react";
 
 export default function Providers({ children }: { children: ReactNode }) {
   const client = useMemo(() => {
-    const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+    const url = process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\/+$/, "");
     if (!url) return null;
     try {
       return new ConvexReactClient(url);

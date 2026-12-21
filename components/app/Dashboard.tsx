@@ -189,7 +189,7 @@ export default function Dashboard() {
 
   return (
     <div className="app-shell">
-      {process.env.NEXT_PUBLIC_CONVEX_URL ? (
+      {process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\/+$/, "") ? (
         <RealtimeWatcher
           username={me.username}
           privileged={me.role !== "pekerja"}

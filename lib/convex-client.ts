@@ -10,7 +10,7 @@ export async function pushStatus(input: {
   status: string;
   note: string;
 }): Promise<void> {
-  const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+  const url = process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\/+$/, "");
   if (!url) return;
   try {
     const client = new ConvexHttpClient(url);
