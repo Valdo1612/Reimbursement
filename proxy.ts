@@ -84,14 +84,12 @@ function withPublicHost(req: NextRequest): NextRequest {
   const publicHost = raw.split(",")[0].trim();
   if (!publicHost) return req;
   try {
-    const url = new URL(req.url);
-    if (url.host === publicHost) return req;
-    url.host = publicHost;
-    url.protocol = "https:";
     const headers = new Headers(req.headers);
     headers.set("x-forwarded-host", publicHost);
-    headers.set("host", publicHost);
-    return new NextRequest(url, { method: req.method, headers });
+    headers.set("x-forwarded-proto", "https");
+    // URL request dibiarkan apa adanya agar routing Vercel tidak loop;
+    // Clerk membaca domain publik dari header x-forwarded-host.
+    return new NextRequest(req.url, { method: req.method, headers });
   } catch {
     return req;
   }
