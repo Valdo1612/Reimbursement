@@ -296,7 +296,9 @@ export default function RequestForm({
         setError(data.error || "Gagal menyimpan pengajuan.");
         return;
       }
-      setResult({ nomor: data.nomor || previewNomor, pdfFileId: data.pdfFileId ?? initial?.pdfFileId ?? null });
+      const nomorResmi = data.nomor || previewNomor;
+      setDoc((d) => (d ? { ...d, nomor: nomorResmi } : d));
+      setResult({ nomor: nomorResmi, pdfFileId: data.pdfFileId ?? initial?.pdfFileId ?? null });
       setStep("done");
       onDone();
     } catch {

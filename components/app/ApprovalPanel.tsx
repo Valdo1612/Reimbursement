@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatRupiah, formatTanggal } from "@/lib/format";
 import { roleLabel, type AppRequest, type Kategori } from "@/lib/types";
 import {
@@ -73,6 +73,71 @@ async function savePdfAsPict(fileId: string, fileName: string): Promise<string |
   } catch (err) {
     return err instanceof Error ? err.message : "Gagal mengubah PDF ke gambar.";
   }
+}
+
+/** Pratinjau PDF dirender ke canvas (iframe diblokir X-Frame-Options: DENY). */
+function PdfCanvasPreview({ fileId, title }: { fileId: string; title: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    let task: { destroy?: () => Promise<void> } | null = null;
+    setError(null);
+    setLoading(true);
+    (async () => {
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        const loadingTask = pdfjs.getDocument({ url: `/api/files/${fileId}` });
+        task = loadingTask as unknown as { destroy?: () => Promise<void> };
+        const loaded = await loadingTask.promise;
+        if (cancelled) return;
+        const host = hostRef.current;
+        if (!host) return;
+        host.innerHTML = "";
+        for (let i = 1; i <= loaded.numPages; i++) {
+          if (cancelled) return;
+          const page = await loaded.getPage(i);
+          const base = page.getViewport({ scale: 1 });
+          const available = Math.max(320, host.clientWidth || 900);
+          const viewport = page.getViewport({ scale: Math.min(2, available / base.width) });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          canvas.className = "w-full rounded-xl border bg-white shadow-lg";
+          canvas.setAttribute("aria-label", `${title} halaman ${i}`);
+          host.appendChild(canvas);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) continue;
+          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        }
+        if (!cancelled) setLoading(false);
+      } catch (err) {
+        if (!cancelled) {
+          setLoading(false);
+          setError(err instanceof Error ? err.message : "Gagal memuat PDF.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      try {
+        void task?.destroy?.();
+      } catch {
+        // abaikan
+      }
+    };
+  }, [fileId, title]);
+
+  return (
+    <div className="space-y-3">
+      {loading ? <p className="text-xs muted">Memuat PDF…</p> : null}
+      {error ? <Toast message={`Gagal memuat PDF: ${error}`} tone="error" /> : null}
+      <div ref={hostRef} className="space-y-3" />
+    </div>
+  );
 }
 
 /**
@@ -497,13 +562,7 @@ export default function ApprovalPanel({
               </a>
             </div>
             {pictMsg ? <Toast message={pictMsg} tone={pictMsg.startsWith("Gagal") ? "error" : "ok"} /> : null}
-            <iframe
-              key={pdfTarget.id}
-              src={`/api/files/${pdfTarget.pdfFileId}#toolbar=1&navpanes=0&view=FitH`}
-              title={`PDF ${pdfTarget.no}`}
-              className="h-[68vh] w-full rounded-xl border bg-white"
-              style={{ borderColor: "var(--line)" }}
-            />
+            <PdfCanvasPreview key={pdfTarget.id} fileId={pdfTarget.pdfFileId} title={pdfTarget.no} />
           </div>
         ) : null}
       </SideDrawer>
