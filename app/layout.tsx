@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Sora } from "next/font/google";
+import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import AuroraBackground from "@/components/AuroraBackground";
 import PwaRegister from "@/components/PwaRegister";
+import Providers from "@/components/app/Providers";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -51,12 +53,23 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id" className={`${jakarta.variable} ${sora.variable}`}>
-      <body className="min-h-screen font-sans">
-        <AuroraBackground />
-        {children}
-        <PwaRegister />
-      </body>
-    </html>
+    <ClerkProvider>
+      <html lang="id" className={`${jakarta.variable} ${sora.variable}`} suppressHydrationWarning>
+        <head>
+          <script
+            dangerouslySetInnerHTML={{
+              __html: `try{var t=localStorage.getItem('asnet-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;}}catch(e){}`,
+            }}
+          />
+        </head>
+        <body className="min-h-screen font-sans">
+          <Providers>
+            <AuroraBackground />
+            {children}
+            <PwaRegister />
+          </Providers>
+        </body>
+      </html>
+    </ClerkProvider>
   );
 }

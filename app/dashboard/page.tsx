@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
-import TrialApp from "@/components/trial/TrialApp";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
+import Dashboard from "@/components/app/Dashboard";
 
-export const metadata: Metadata = { title: "Dashboard (Trial)" };
+export const metadata: Metadata = { title: "Dashboard" };
 
-export default function DashboardPage() {
-  return <TrialApp initialScreen="app" />;
+export default async function DashboardPage() {
+  const { userId } = await auth();
+  if (!userId) redirect("/sign-in");
+  return <Dashboard />;
 }

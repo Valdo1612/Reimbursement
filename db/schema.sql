@@ -169,3 +169,30 @@ create index if not exists request_events_request_idx on request_events(request_
 -- 3. Semua query dari browser lewat Convex (pakai token Clerk), bukan langsung
 --    ke Neon. Convex memeriksa peran user sebelum menulis.
 -- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- Tambahan untuk mode final (sudah dijalankan di Neon lewat migrasi):
+-- 1) files: menyimpan file (PDF form, bukti kuitansi, bukti transfer, tanda tangan)
+-- 2) users.password_plain: password user untuk tabel Account Super Admin + email Resend
+-- 3) requests.decision_history: riwayat approve/reject/resubmit untuk PDF (kolom d1/d2)
+-- ---------------------------------------------------------------------------
+create table if not exists files (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid,
+  name text not null,
+  mime text not null,
+  size int not null default 0,
+  data bytea not null,
+  created_at timestamptz not null default now()
+);
+
+alter table users add column if not exists password_plain text;
+alter table users add column if not exists signature_name text;
+alter table requests add column if not exists bukti_transfer_nama text;
+alter table requests add column if not exists decision_history jsonb not null default '[]'::jsonb;
+alter table users alter column phone drop not null;
+alter table request_events drop constraint if exists request_events_aksi_check;
+alter table request_events add constraint request_events_aksi_check check (aksi in (
+  'submit','approve_hrd','reject_hrd','approve_finance','reject_finance',
+  'upload_bukti','cancel_reject','resubmit','superadmin_approve','superadmin_reject','edit'
+));

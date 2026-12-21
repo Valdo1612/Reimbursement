@@ -23,6 +23,12 @@ async function exists(p) {
 async function main() {
   await mkdir(icons, { recursive: true });
 
+  // Salin worker PDF.js (untuk tombol "Save As Pict." di PDF Receipt).
+  const workerSrc = path.join(root, "node_modules", "pdfjs-dist", "build", "pdf.worker.min.mjs");
+  if (await exists(workerSrc)) {
+    await copyFile(workerSrc, path.join(pub, "pdf.worker.min.mjs"));
+  }
+
   if (!(await exists(srcIcon))) {
     if (await exists(path.join(icons, "icon-512.png"))) {
       console.log("[asnet] Ikon PWA sudah ada, lewati.");

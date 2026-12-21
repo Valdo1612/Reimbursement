@@ -1,55 +1,154 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth, useClerk } from "@clerk/nextjs";
+import { useSignIn } from "@clerk/nextjs/legacy";
 import {
   FINANCE_DIVISION,
-  HRD_DIVISION,
   needsSignature,
-  roleLabel,
-  type Role,
-  type TrialUser,
-} from "@/lib/demo";
-
-export type SignUpPayload = {
-  nama: string;
-  username: string;
-  email: string;
-  division: string;
-  password: string;
-  signatureName?: string;
-  financeSameAsHRD: boolean | null;
-  role: Role;
-};
+  type AppUser,
+} from "@/lib/types";
 
 function ErrorText({ msg }: { msg?: string }) {
   if (!msg) return null;
   return <p className="mt-1.5 text-xs text-red-300">{msg}</p>;
 }
 
+async function activateTicket(
+  signIn: ReturnType<typeof useSignIn>["signIn"],
+  setActive: ReturnType<typeof useClerk>["setActive"],
+  ticket: string,
+): Promise<string | null> {
+  if (!signIn) return "Clerk belum siap. Muat ulang halaman.";
+  try {
+    const res = await signIn.create({ strategy: "ticket", ticket });
+    if (res.status === "complete" && res.createdSessionId) {
+      await setActive({ session: res.createdSessionId });
+      return null;
+    }
+    return "Login belum lengkap. Coba lagi.";
+  } catch (err) {
+    const e = err as { errors?: { message?: string }[]; message?: string };
+    return e.errors?.[0]?.message || e.message || "Gagal memulai sesi login.";
+  }
+}
+
 // ---------------------------------------------------------------------------
-// Sign In (mode trial)
+// Tombol Sign In "dodgy": menghindar lucu saat didekati kursor, lalu bisa ditangkap.
 // ---------------------------------------------------------------------------
 
-export function SignInScreen({
-  users,
-  onSignIn,
-  onQuickLogin,
-  onGoSignUp,
-}: {
-  users: TrialUser[];
-  onSignIn: (identifier: string, password: string) => string | null;
-  onQuickLogin: (username: string) => void;
-  onGoSignUp: () => void;
-}) {
+function DodgySubmitButton({ label, busy }: { label: string; busy: boolean }) {
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const hops = useRef(0);
+  const MAX_HOPS = 4;
+
+  function dodge() {
+    if (hops.current >= MAX_HOPS) return;
+    hops.current += 1;
+    const rx = () => (Math.random() > 0.5 ? 1 : -1) * (30 + Math.random() * 55);
+    const ry = () => (Math.random() > 0.5 ? 1 : -1) * (10 + Math.random() * 22);
+    setPos((p) => ({
+      x: Math.max(-110, Math.min(110, p.x + rx())),
+      y: Math.max(-34, Math.min(34, p.y + ry())),
+    }));
+  }
+
+  return (
+    <button
+      type="submit"
+      disabled={busy}
+      onMouseEnter={dodge}
+      onFocus={() => {
+        hops.current = MAX_HOPS;
+        setPos({ x: 0, y: 0 });
+      }}
+      className="btn-gold dodgy-btn relative w-full"
+      style={{ transform: `translate(${pos.x}px, ${pos.y}px) rotate(${pos.x * 0.05}deg)` }}
+      title="Tombol ini suka menghindar. Kejar terus sampai tertangkap!"
+    >
+      {busy ? "Memeriksa…" : label}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sign In
+// ---------------------------------------------------------------------------
+
+export function SignInScreen() {
+  const router = useRouter();
+  const { isSignedIn } = useAuth();
+  const { setActive } = useClerk();
+  const { signIn } = useSignIn();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ghBusy, setGhBusy] = useState(false);
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (isSignedIn) router.replace("/dashboard");
+  }, [isSignedIn, router]);
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(onSignIn(identifier, password));
+    setError(null);
+    if (!identifier.trim() || !password) {
+      setError("Masukkan username/email dan password.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier, password }),
+      });
+      const data = (await res.json()) as { ticket?: string; error?: string };
+      if (!res.ok || !data.ticket) {
+        setError(data.error || "Login gagal.");
+        return;
+      }
+      const msg = await activateTicket(signIn, setActive, data.ticket);
+      if (msg) {
+        setError(msg);
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setError("Tidak dapat menghubungi server. Coba lagi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGithub() {
+    setError(null);
+    if (!signIn) {
+      setError("Clerk belum siap. Muat ulang halaman.");
+      return;
+    }
+    setGhBusy(true);
+    try {
+      const origin = window.location.origin;
+      await signIn.authenticateWithRedirect({
+        strategy: "oauth_github",
+        redirectUrl: `${origin}/sso-callback`,
+        redirectUrlComplete: `${origin}/dashboard`,
+      });
+    } catch (err) {
+      const e = err as { errors?: { message?: string; longMessage?: string }[]; message?: string };
+      setError(
+        e.errors?.[0]?.longMessage ||
+          e.errors?.[0]?.message ||
+          e.message ||
+          "Login GitHub belum aktif di Clerk.",
+      );
+      setGhBusy(false);
+    }
   }
 
   return (
@@ -111,49 +210,36 @@ export function SignInScreen({
             </p>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <button type="submit" className="btn-gold">
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={onGoSignUp}
-              className="btn-ghost flex-col gap-0 text-center leading-tight"
-            >
-              <span>Sign Up</span>
-              <span className="text-[10px] font-normal opacity-70">Create a New Account</span>
-            </button>
+          <div className="px-2 pt-2 pb-2">
+            <DodgySubmitButton label="Sign In" busy={busy} />
+          </div>
+          <Link href="/sign-up" className="btn-ghost w-full flex-col gap-0 text-center leading-tight">
+            <span>Sign Up</span>
+            <span className="text-[10px] font-normal opacity-70">Create a New Account</span>
+          </Link>
+
+          <div className="flex items-center gap-3">
+            <span className="h-px flex-1 bg-gold/15" />
+            <span className="text-[10px] tracking-[0.18em] text-white/40 uppercase">Super Admin</span>
+            <span className="h-px flex-1 bg-gold/15" />
           </div>
 
-          <p className="rounded-xl border border-gold/15 bg-gold/[0.05] px-3 py-2.5 text-center text-[11px] leading-relaxed text-white/50">
-            Mode trial: akun contoh di bawah bisa langsung dipakai. Data hanya ada di memori
-            browser — tidak memakai Clerk, Convex, Neon, atau penyimpanan.
+          <button
+            type="button"
+            onClick={handleGithub}
+            disabled={ghBusy}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white/85 transition-colors hover:border-gold/50 hover:bg-gold/10 disabled:opacity-60"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5a12 12 0 00-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 016 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0012 .5z" />
+            </svg>
+            {ghBusy ? "Mengarahkan ke GitHub…" : "Continue with GitHub"}
+          </button>
+          <p className="text-center text-[11px] leading-relaxed text-white/45">
+            Khusus Super Admin. Gunakan akun GitHub yang terdaftar — Email, username, dan password sama
+            dengan akun GitHub Anda.
           </p>
         </form>
-
-        <div className="glass mt-4 rounded-2xl p-4">
-          <p className="text-[11px] tracking-[0.18em] text-white/40 uppercase">
-            Akun demo — klik untuk masuk
-          </p>
-          <div className="mt-3 grid gap-2">
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => onQuickLogin(u.username)}
-                className="flex items-center justify-between gap-3 rounded-xl border border-gold/10 bg-white/[0.03] px-3 py-2 text-left transition-colors hover:border-gold/45"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-white/85">{u.nama}</span>
-                  <span className="block truncate text-[11px] text-white/40">@{u.username}</span>
-                </span>
-                <span className="shrink-0 rounded-full bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold-soft ring-1 ring-gold/25">
-                  {roleLabel[u.role]}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
 
         <p className="mt-6 text-center text-xs text-white/45">
           <Link href="/" className="transition-colors hover:text-gold-soft">
@@ -166,31 +252,39 @@ export function SignInScreen({
 }
 
 // ---------------------------------------------------------------------------
-// Sign Up (mode trial)
+// Sign Up
 // ---------------------------------------------------------------------------
 
-export function SignUpScreen({
-  divisions,
-  onCreate,
-  onCancel,
-  onGoSignIn,
-}: {
-  divisions: string[];
-  onCreate: (payload: SignUpPayload) => string | null;
-  onCancel: () => void;
-  onGoSignIn: () => void;
-}) {
+export function SignUpScreen() {
+  const router = useRouter();
+  const { isSignedIn } = useAuth();
+  const { setActive } = useClerk();
+  const { signIn } = useSignIn();
+
+  const [divisions, setDivisions] = useState<string[]>([]);
   const [nama, setNama] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [division, setDivision] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [signatureName, setSignatureName] = useState<string | undefined>(undefined);
-  const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
+  const [sigFile, setSigFile] = useState<File | null>(null);
+  const [sigPreview, setSigPreview] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [ask, setAsk] = useState<SignUpPayload | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [askFinance, setAskFinance] = useState(false);
+
+  useEffect(() => {
+    if (isSignedIn) router.replace("/dashboard");
+  }, [isSignedIn, router]);
+
+  useEffect(() => {
+    fetch("/api/divisions")
+      .then((r) => r.json())
+      .then((d: { divisions?: string[] }) => setDivisions(d.divisions ?? []))
+      .catch(() => setDivisions([]));
+  }, []);
 
   const sigRequired = needsSignature(division);
 
@@ -204,82 +298,104 @@ export function SignUpScreen({
   }
 
   function handleSignature(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const file = e.target.files?.[0] ?? null;
     clearError("signature");
     if (!file) {
-      setSignatureName(undefined);
-      setSignaturePreview(null);
+      setSigFile(null);
+      setSigPreview(null);
       return;
     }
     if (!file.type.startsWith("image/")) {
       setErrors((prev) => ({ ...prev, signature: "Tanda tangan harus berupa gambar (PNG/JPG)." }));
       e.target.value = "";
-      setSignatureName(undefined);
-      setSignaturePreview(null);
+      setSigFile(null);
+      setSigPreview(null);
       return;
     }
-    setSignatureName(file.name);
-    setSignaturePreview(URL.createObjectURL(file));
+    if (file.size > 2 * 1024 * 1024) {
+      setErrors((prev) => ({ ...prev, signature: "Ukuran tanda tangan maksimal 2 MB." }));
+      e.target.value = "";
+      setSigFile(null);
+      setSigPreview(null);
+      return;
+    }
+    setSigFile(file);
+    setSigPreview(URL.createObjectURL(file));
   }
 
-  function finish(payload: SignUpPayload) {
-    setAsk(null);
-    const msg = onCreate(payload);
-    if (msg) setFormError(msg);
+  function validate(): boolean {
+    const errs: Record<string, string> = {};
+    const u = username.trim();
+    const em = email.trim();
+    if (!u) errs.username = "Username wajib diisi.";
+    else if (/\s/.test(u)) errs.username = "Username tidak boleh mengandung spasi.";
+    if (!em) errs.email = "Email wajib diisi.";
+    else if (!/^\S+@\S+\.\S+$/.test(em)) errs.email = "Format email tidak valid.";
+    if (!division) errs.division = "Pilih Divisi/Departement.";
+    if (sigRequired && !sigFile) {
+      errs.signature = "Tanda tangan wajib diunggah untuk Divisi Human Resource [HRD] atau Finance.";
+    }
+    if (!password) errs.password = "Password wajib diisi.";
+    else if (password.length < 8) errs.password = "Password minimal 8 karakter.";
+    else if (!/^[A-Z]/.test(password)) errs.password = "Password harus diawali huruf kapital.";
+    else if (!/[!@#$%^&*.,><?]/.test(password)) errs.password = "Password harus berisi tanda baca (!@#$%^&*.,><?)";
+    if (!confirm) errs.confirm = "Tulis ulang password anda.";
+    else if (confirm !== password) errs.confirm = "Password tidak sama.";
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
+  async function finish(financeSameAsHRD: boolean | null) {
+    setAskFinance(false);
+    setFormError(null);
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set("nama", nama.trim());
+      fd.set("username", username.trim());
+      fd.set("email", email.trim());
+      fd.set("division", division);
+      fd.set("password", password);
+      fd.set("confirm", confirm);
+      if (financeSameAsHRD !== null) fd.set("financeSameAsHRD", String(financeSameAsHRD));
+      if (sigFile) fd.set("signature", sigFile);
+
+      const res = await fetch("/api/register", { method: "POST", body: fd });
+      const data = (await res.json()) as {
+        ticket?: string | null;
+        emailSent?: boolean;
+        emailError?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setFormError(data.error || "Gagal membuat akun.");
+        return;
+      }
+      if (data.ticket) {
+        const msg = await activateTicket(signIn, setActive, data.ticket);
+        if (!msg) {
+          router.push("/dashboard");
+          router.refresh();
+          return;
+        }
+      }
+      router.push("/sign-in");
+    } catch {
+      setFormError("Tidak dapat menghubungi server. Coba lagi.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFormError(null);
-
-    const errs: Record<string, string> = {};
-    const cleanUsername = username.trim();
-    const cleanEmail = email.trim();
-
-    if (!cleanUsername) errs.username = "Username wajib diisi.";
-    else if (/\s/.test(cleanUsername)) errs.username = "Username tidak boleh mengandung spasi.";
-
-    if (!cleanEmail) errs.email = "Email wajib diisi.";
-    else if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) errs.email = "Format email tidak valid.";
-
-    if (!division) errs.division = "Pilih Divisi/Departement.";
-
-    if (sigRequired && !signatureName) {
-      errs.signature = "Tanda tangan wajib diunggah untuk Divisi Human Resource [HRD] atau Finance.";
-    }
-
-    if (!password) {
-      errs.password = "Password wajib diisi.";
-    } else if (!/^[A-Z]/.test(password)) {
-      errs.password = "Password harus diawali huruf kapital.";
-    } else if (!/[!@#$%^&*.,><?]/.test(password)) {
-      errs.password = "Password harus berisi tanda baca (!@#$%^&*.,><?)";
-    }
-
-    if (!confirm) errs.confirm = "Tulis ulang password anda.";
-    else if (confirm !== password) errs.confirm = "Password tidak sama.";
-
-    setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
-
-    const payload: SignUpPayload = {
-      nama: nama.trim(),
-      username: cleanUsername,
-      email: cleanEmail,
-      division,
-      password,
-      signatureName,
-      financeSameAsHRD: null,
-      role: division === HRD_DIVISION ? "hrd" : "pekerja",
-    };
-
-    // Khusus Divisi Finance: tanyakan dulu apakah user ini tim Finance yang mengurus keuangan.
+    if (!validate()) return;
     if (division === FINANCE_DIVISION) {
-      setAsk(payload);
+      setAskFinance(true);
       return;
     }
-
-    finish(payload);
+    void finish(null);
   }
 
   return (
@@ -398,9 +514,9 @@ export function SignUpScreen({
               <p className="mt-1.5 text-[11px] leading-relaxed text-white/45">
                 Wajib untuk Divisi Human Resource [HRD] dan Finance. Format gambar (PNG/JPG).
               </p>
-              {signaturePreview ? (
+              {sigPreview ? (
                 <img
-                  src={signaturePreview}
+                  src={sigPreview}
                   alt="Pratinjau tanda tangan"
                   className="mt-3 h-24 w-auto rounded-xl bg-white/90 object-contain p-1.5 ring-1 ring-gold/25"
                 />
@@ -418,7 +534,7 @@ export function SignUpScreen({
               name="password"
               type="password"
               autoComplete="new-password"
-              placeholder="Harus diawali huruf kapital dan berisi tanda baca (!@#$%^&*.,><?)"
+              placeholder="Diawali huruf kapital, ada tanda baca (!@#$%^&*.,><?)"
               className="field"
               value={password}
               onChange={(e) => {
@@ -459,32 +575,28 @@ export function SignUpScreen({
           ) : null}
 
           <div className="grid grid-cols-2 gap-3 pt-2">
-            <button type="submit" className="btn-gold">
-              Create
+            <button type="submit" disabled={busy} className="btn-gold">
+              {busy ? "Mendaftarkan…" : "Create"}
             </button>
-            <button type="button" onClick={onCancel} className="btn-ghost">
+            <Link href="/sign-in" className="btn-ghost">
               Cancel
-            </button>
+            </Link>
           </div>
 
           <p className="rounded-xl border border-gold/15 bg-gold/[0.05] px-3 py-2.5 text-center text-[11px] leading-relaxed text-white/50">
-            Mode trial: akun baru hanya tersimpan di memori browser dan hilang saat halaman dimuat
-            ulang. Tidak memakai Clerk, Convex, Neon, atau penyimpanan.
+            Setelah akun dibuat, email berisi username dan password dikirim lewat Resend. Super Admin tidak
+            perlu Sign Up — masuk lewat tombol Continue with GitHub.
           </p>
         </form>
 
         <p className="mt-6 text-center text-xs text-white/45">
-          <button
-            type="button"
-            onClick={onGoSignIn}
-            className="transition-colors hover:text-gold-soft"
-          >
+          <Link href="/sign-in" className="transition-colors hover:text-gold-soft">
             ← Sudah punya akun? Sign In
-          </button>
+          </Link>
         </p>
       </div>
 
-      {ask ? (
+      {askFinance ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
           role="dialog"
@@ -496,32 +608,42 @@ export function SignUpScreen({
               id="finance-question"
               className="font-display text-2xl leading-snug font-bold text-gold-soft sm:text-3xl"
             >
-              Apakah anda seorang Finance yang sama dengan HRD dalam mengurus atau mengembalikan
-              keuangan User ?
+              Apakah anda seorang Finance yang sama dengan HRD dalam mengurus atau mengembalikan keuangan
+              User ?
             </p>
             <div className="mt-7 grid grid-cols-2 gap-3">
               <button
                 type="button"
                 className="btn-gold"
-                onClick={() => finish({ ...ask, financeSameAsHRD: true, role: "finance" })}
+                disabled={busy}
+                onClick={() => void finish(true)}
               >
                 Ya
               </button>
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => finish({ ...ask, financeSameAsHRD: false, role: "pekerja" })}
+                disabled={busy}
+                onClick={() => void finish(false)}
               >
                 Tidak
               </button>
             </div>
             <p className="mt-4 text-[11px] leading-relaxed text-white/45">
-              Ya = tampilan menu Finance. Tidak = tampilan menu Pekerja. Super Admin tetap dapat
-              mengubah akses ini nanti.
+              Ya = tampilan menu Finance. Tidak = tampilan menu Pekerja. Super Admin tetap dapat mengubah
+              akses ini nanti.
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {busy ? (
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 text-sm text-white/80 backdrop-blur-sm">
+          Membuat akun dan mengirim email…
         </div>
       ) : null}
     </main>
   );
 }
+
+export type { AppUser };
