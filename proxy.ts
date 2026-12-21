@@ -24,7 +24,8 @@ function isSuspicious(raw: string): boolean {
   } catch {
     // biarkan nilai asli bila encoding tidak valid
   }
-  const text = decoded.toLowerCase();
+  // Next.js menormalkan spasi query menjadi "+"; perlakukan "+" sebagai spasi.
+  const text = decoded.replace(/\+/g, " ").toLowerCase();
   return ATTACK_PATTERNS.some((re) => re.test(text));
 }
 

@@ -33,7 +33,7 @@ function isSuspicious(raw) {
   } catch {
     // biarkan nilai asli bila encoding tidak valid
   }
-  const text = decoded.toLowerCase();
+  const text = decoded.replace(/\+/g, " ").toLowerCase();
   return ATTACK_PATTERNS.some((re) => re.test(text));
 }
 

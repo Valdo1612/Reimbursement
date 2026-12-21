@@ -10,9 +10,10 @@
 .env.*
 !.env.example
 
-# vercel / convex
+# vercel / convex / cloudflare
 .vercel
 .convex
+.wrangler
 
 # aset pribadi (tidak ikut repo kode)
 .freebuff/Contoh
@@ -24,5 +25,3 @@ AGENTS.md
 *.tsbuildinfo
 next-env.d.ts
 .DS_Store
-
-.wrangler/
