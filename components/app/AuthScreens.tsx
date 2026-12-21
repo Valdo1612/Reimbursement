@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth, useClerk } from "@clerk/nextjs";
+import { useSignIn as useSignInFuture } from "@clerk/nextjs";
 import { useSignIn } from "@clerk/nextjs/legacy";
 import {
   FINANCE_DIVISION,
@@ -82,6 +83,7 @@ export function SignInScreen() {
   const { isSignedIn } = useAuth();
   const { setActive } = useClerk();
   const { signIn } = useSignIn();
+  const { signIn: futureSignIn } = useSignInFuture();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -127,18 +129,23 @@ export function SignInScreen() {
 
   async function handleGithub() {
     setError(null);
-    if (!signIn) {
+    if (!futureSignIn) {
       setError("Clerk belum siap. Muat ulang halaman.");
       return;
     }
     setGhBusy(true);
     try {
       const origin = window.location.origin;
-      await signIn.authenticateWithRedirect({
+      const res = await futureSignIn.sso({
         strategy: "oauth_github",
-        redirectUrl: `${origin}/sso-callback`,
-        redirectUrlComplete: `${origin}/dashboard`,
+        redirectUrl: `${origin}/dashboard`,
+        redirectCallbackUrl: `${origin}/sso-callback`,
       });
+      const e = res.error as { longMessage?: string; message?: string } | null;
+      if (e) {
+        setError(e.longMessage || e.message || "Login GitHub belum aktif di Clerk.");
+        setGhBusy(false);
+      }
     } catch (err) {
       const e = err as { errors?: { message?: string; longMessage?: string }[]; message?: string };
       setError(
