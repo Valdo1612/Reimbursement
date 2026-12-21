@@ -3,11 +3,14 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { formatRupiah, progressSteps } from "@/lib/format";
 import { statusLabel, type AppRequest } from "@/lib/types";
 
@@ -218,6 +221,233 @@ export function ApproveFlipButton({
         <span className="flip-check">✔</span>
       </span>
     </button>
+  );
+}
+
+export type GlassOption = { value: string; label: ReactNode; disabled?: boolean };
+
+/**
+ * Dropdown pilihan bergaya Glassmorphism (pengganti <select> native).
+ * Panel opsi dirender lewat portal dengan posisi fixed, sehingga tidak terpotong
+ * oleh panel/modal yang scroll.
+ */
+export function GlassSelect({
+  id,
+  name,
+  value,
+  onChange,
+  options,
+  placeholder = "Pilih…",
+  ariaLabel,
+  compact = false,
+  disabled = false,
+  className = "",
+}: {
+  id?: string;
+  name?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: GlassOption[];
+  placeholder?: string;
+  ariaLabel?: string;
+  compact?: boolean;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const uid = useId();
+  const listId = `${uid}-list`;
+
+  const selectedIndex = options.findIndex((o) => o.value === value);
+  const selected = selectedIndex >= 0 ? options[selectedIndex] : null;
+
+  const place = useCallback(() => {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const below = vh - r.bottom - 10;
+    const above = r.top - 10;
+    const up = below < 190 && above > below;
+    const width = Math.min(Math.max(r.width, 180), vw - 16);
+    const left = Math.max(8, Math.min(r.left, vw - width - 8));
+    if (up) {
+      const maxHeight = Math.max(120, Math.min(320, above - 6));
+      setPos({ left, width, bottom: vh - r.top + 6, maxHeight });
+    } else {
+      const maxHeight = Math.max(120, Math.min(320, below - 6));
+      setPos({ left, width, top: r.bottom + 6, maxHeight });
+    }
+  }, []);
+
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node | null;
+      if (!t) return;
+      if (btnRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    const onMove = () => {
+      // Panel fixed bisa lepas posisi saat halaman digulir; cukup tutup.
+      close();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [open, close, place]);
+
+  function openPanel() {
+    if (disabled) return;
+    place();
+    const firstEnabled = options.findIndex((o) => !o.disabled);
+    setActive(selectedIndex >= 0 ? selectedIndex : firstEnabled);
+    setOpen(true);
+  }
+
+  function choose(o: GlassOption) {
+    if (o.disabled) return;
+    onChange(o.value);
+    setOpen(false);
+    btnRef.current?.focus();
+  }
+
+  function move(delta: number) {
+    if (options.length === 0) return;
+    setActive((cur) => {
+      let next = cur;
+      for (let i = 0; i < options.length; i++) {
+        next = (next + delta + options.length) % options.length;
+        if (!options[next]?.disabled) return next;
+      }
+      return cur;
+    });
+  }
+
+  function onKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (disabled) return;
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openPanel();
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      move(1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      move(-1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setActive(options.findIndex((o) => !o.disabled));
+    } else if (e.key === "End") {
+      e.preventDefault();
+      for (let i = options.length - 1; i >= 0; i--) {
+        if (!options[i]?.disabled) {
+          setActive(i);
+          break;
+        }
+      }
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (active >= 0 && options[active]) choose(options[active]);
+    } else if (e.key === "Tab") {
+      close();
+    }
+  }
+
+  return (
+    <div className={`glass-select ${className}`}>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
+      <button
+        ref={btnRef}
+        type="button"
+        id={id}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={ariaLabel}
+        aria-activedescendant={open && active >= 0 ? `${uid}-opt-${active}` : undefined}
+        onClick={() => (open ? close() : openPanel())}
+        onKeyDown={onKeyDown}
+        className={`glass-select-trigger ${compact ? "glass-select-compact" : ""} ${open ? "is-open" : ""}`}
+      >
+        <span className={selected ? "glass-select-value" : "glass-select-placeholder"}>
+          {selected ? selected.label : placeholder}
+        </span>
+        <span className="glass-select-chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </span>
+      </button>
+      {open && pos
+        ? createPortal(
+            <div
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-label={ariaLabel}
+              tabIndex={-1}
+              className="glass-select-panel"
+              style={{
+                left: pos.left,
+                width: pos.width,
+                maxHeight: pos.maxHeight,
+                ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }),
+              }}
+            >
+              {options.length === 0 ? (
+                <p className="px-3 py-2 text-xs opacity-60">Tidak ada pilihan.</p>
+              ) : (
+                options.map((o, i) => (
+                  <div
+                    key={o.value}
+                    id={`${uid}-opt-${i}`}
+                    role="option"
+                    aria-selected={o.value === value}
+                    aria-disabled={o.disabled || undefined}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => {
+                      if (!o.disabled) setActive(i);
+                    }}
+                    onClick={() => choose(o)}
+                    className={`glass-select-option ${o.value === value ? "is-selected" : ""} ${i === active ? "is-active" : ""} ${o.disabled ? "is-disabled" : ""}`}
+                  >
+                    <span className="glass-select-option-label">{o.label}</span>
+                    {o.value === value ? (
+                      <span className="glass-select-check" aria-hidden="true">
+                        ✓
+                      </span>
+                    ) : null}
+                  </div>
+                ))
+              )}
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
   );
 }
 

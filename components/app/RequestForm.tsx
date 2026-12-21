@@ -17,7 +17,7 @@ import {
   type Kategori,
 } from "@/lib/types";
 import PdfDoc, { watermarkForRequest, type PdfDocData } from "./PdfDoc";
-import { BurstButton, PressButton, Toast } from "./Ui";
+import { BurstButton, GlassSelect, PressButton, Toast } from "./Ui";
 
 type Row = {
   key: string;
@@ -510,21 +510,19 @@ export default function RequestForm({
                   </div>
                   <div className="md:col-span-2">
                     <label className={labelCls2}>Jenis Pengeluaran{req}</label>
-                    <select
-                      className="field2"
+                    <GlassSelect
+                      compact
+                      ariaLabel="Jenis Pengeluaran"
+                      placeholder="Pilih…"
                       value={r.jenis}
-                      onChange={(e) =>
-                        patchRow(r.key, { jenis: e.target.value, detail: "", deskripsi: "", jenisCustom: "" })
+                      onChange={(v) =>
+                        patchRow(r.key, { jenis: v, detail: "", deskripsi: "", jenisCustom: "" })
                       }
-                    >
-                      <option value="">Pilih…</option>
-                      {JENIS_PENGELUARAN.map((j) => (
-                        <option key={j} value={j}>
-                          {j}
-                        </option>
-                      ))}
-                      <option value={LAINNYA}>+ Lainnya</option>
-                    </select>
+                      options={[
+                        ...JENIS_PENGELUARAN.map((j) => ({ value: j, label: j })),
+                        { value: LAINNYA, label: "+ Lainnya" },
+                      ]}
+                    />
                     {r.jenis === LAINNYA ? (
                       <input
                         className="field2 mt-1.5"
@@ -538,19 +536,17 @@ export default function RequestForm({
                     {r.jenis === "Transport" ? (
                       <>
                         <label className={labelCls2}>Deskripsi{req}</label>
-                        <select
-                          className="field2"
+                        <GlassSelect
+                          compact
+                          ariaLabel="Deskripsi Transport"
+                          placeholder="Pilih…"
                           value={r.detail}
-                          onChange={(e) => patchRow(r.key, { detail: e.target.value })}
-                        >
-                          <option value="">Pilih…</option>
-                          {TRANSPORT_DETAIL.map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                          <option value={LAINNYA}>+ Lainnya</option>
-                        </select>
+                          onChange={(v) => patchRow(r.key, { detail: v })}
+                          options={[
+                            ...TRANSPORT_DETAIL.map((d) => ({ value: d, label: d })),
+                            { value: LAINNYA, label: "+ Lainnya" },
+                          ]}
+                        />
                         {r.detail === LAINNYA ? (
                           <input
                             className="field2 mt-1.5"
@@ -563,10 +559,16 @@ export default function RequestForm({
                     ) : r.jenis === "Konsumsi" ? (
                       <>
                         <label className={labelCls2}>Deskripsi{req}</label>
-                        <select className="field2" value={r.detail || "Makan & Minum"} onChange={(e) => patchRow(r.key, { detail: e.target.value })}>
-                          <option value="Makan & Minum">Makan &amp; Minum</option>
-                          <option value={LAINNYA}>+ Lainnya</option>
-                        </select>
+                        <GlassSelect
+                          compact
+                          ariaLabel="Deskripsi Konsumsi"
+                          value={r.detail || "Makan & Minum"}
+                          onChange={(v) => patchRow(r.key, { detail: v })}
+                          options={[
+                            { value: "Makan & Minum", label: "Makan & Minum" },
+                            { value: LAINNYA, label: "+ Lainnya" },
+                          ]}
+                        />
                         {r.detail === LAINNYA ? (
                           <input
                             className="field2 mt-1.5"

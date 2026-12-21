@@ -16,6 +16,7 @@ import {
   ApproveFlipButton,
   Avatar,
   ConfirmDialog,
+  GlassSelect,
   HiddenMoney,
   HoldButton,
   PressButton,
@@ -314,37 +315,36 @@ function AccountPanel({
           <p className="mt-0.5 text-[11px] soft">
             Pilih user, lalu klik peran atau menu untuk mengaktifkan / menonaktifkan. Perubahan langsung dipakai.
           </p>
-          <select
-            className="field2 mt-3"
-            value={accessId}
-            onChange={(e) => setAccessId(e.target.value)}
-            aria-label="Pilih user untuk diatur aksesnya"
-          >
-            <option value="">— Pilih user —</option>
-            {users
-              .filter((u) => u.role !== "superadmin")
-              .map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.nama} (@{u.username}) — {roleLabel[u.role]}
-                </option>
-              ))}
-          </select>
+          <div className="mt-3">
+            <GlassSelect
+              ariaLabel="Pilih user untuk diatur aksesnya"
+              placeholder="— Pilih user —"
+              value={accessId}
+              onChange={(v) => setAccessId(v)}
+              options={users
+                .filter((u) => u.role !== "superadmin")
+                .map((u) => ({
+                  value: u.id,
+                  label: `${u.nama} (@${u.username}) — ${roleLabel[u.role]}`,
+                }))}
+            />
+          </div>
           {accessUser ? (
             <div className="mt-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs muted">Peran:</span>
-                <select
-                  className="field2 max-w-[170px]"
-                  value={accessUser.role}
-                  onChange={(e) => void patchUser(accessUser.id, { role: e.target.value, access: {} })}
-                  aria-label="Peran user"
-                >
-                  {ROLES.filter((r) => r !== "superadmin").map((r) => (
-                    <option key={r} value={r}>
-                      {roleLabel[r]}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-[190px] max-w-full">
+                  <GlassSelect
+                    compact
+                    ariaLabel="Peran user"
+                    value={accessUser.role}
+                    onChange={(v) => void patchUser(accessUser.id, { role: v, access: {} })}
+                    options={ROLES.filter((r) => r !== "superadmin").map((r) => ({
+                      value: r,
+                      label: roleLabel[r],
+                    }))}
+                  />
+                </div>
                 {accessUser.division === FINANCE_DIVISION ? (
                   <span className="chip chip-gold">
                     Finance: {accessUser.financeSameAsHRD ? "Ya" : "Tidak"}

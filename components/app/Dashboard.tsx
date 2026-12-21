@@ -139,13 +139,27 @@ export default function Dashboard() {
       if (key === "selesai") return mine.filter((r) => r.status === "done").length;
       if (key === "ditolak") return mine.filter((r) => r.status === "rejected").length;
     }
-    if (me.role === "hrd") {
-      if (key === "approval") return requests.filter((r) => r.status === "pending_hrd").length;
-      if (key === "reject") return requests.filter((r) => r.status === "rejected" && r.rejectedBy === "HRD").length;
-    }
-    if (me.role === "finance") {
-      if (key === "approval") return requests.filter((r) => r.status === "pending_finance").length;
-      if (key === "reject") return requests.filter((r) => r.status === "rejected" && r.rejectedBy === "Finance").length;
+    if (me.role === "hrd" || me.role === "finance" || me.role === "hrd_finance") {
+      if (key === "approval") {
+        return requests.filter((r) =>
+          me.role === "hrd"
+            ? r.status === "pending_hrd"
+            : me.role === "finance"
+              ? r.status === "pending_finance"
+              : r.status === "pending_hrd" || r.status === "pending_finance",
+        ).length;
+      }
+      if (key === "reject") {
+        return requests.filter(
+          (r) =>
+            r.status === "rejected" &&
+            (me.role === "hrd"
+              ? r.rejectedBy === "HRD"
+              : me.role === "finance"
+                ? r.rejectedBy === "Finance"
+                : r.rejectedBy === "HRD" || r.rejectedBy === "Finance"),
+        ).length;
+      }
     }
     return undefined;
   }
@@ -353,7 +367,8 @@ export default function Dashboard() {
             )
           ) : activeKey === "profile" ? (
             <ProfilePanel user={me} onSaved={refresh} />
-          ) : (role === "hrd" || role === "finance") && (activeKey === "approval" || activeKey === "reject") ? (
+          ) : (role === "hrd" || role === "finance" || role === "hrd_finance") &&
+            (activeKey === "approval" || activeKey === "reject") ? (
             <ApprovalPanel role={role} menuKey={activeKey} requests={requests} onChanged={refresh} />
           ) : activeDef?.soon ? (
             <SoonPanel label={activeDef.label} />

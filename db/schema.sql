@@ -43,7 +43,7 @@ create table if not exists users (
   email text not null unique,
   division_id int not null references divisions(id),
   role text not null default 'pekerja'
-    check (role in ('pekerja', 'hrd', 'finance', 'superadmin')),
+    check (role in ('pekerja', 'hrd', 'finance', 'hrd_finance', 'superadmin')),
   nik text,
   phone text,
   -- id file tanda tangan di Convex File Storage (wajib untuk divisi HRD & Finance)

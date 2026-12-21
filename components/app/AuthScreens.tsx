@@ -11,6 +11,7 @@ import {
   needsSignature,
   type AppUser,
 } from "@/lib/types";
+import { GlassSelect } from "./Ui";
 
 function ErrorText({ msg }: { msg?: string }) {
   if (!msg) return null;
@@ -484,24 +485,19 @@ export function SignUpScreen() {
             <label htmlFor="division" className="mb-2 block text-sm font-medium text-white/80">
               Divisi/Departement <span className="ml-1 text-red-400">*</span>
             </label>
-            <select
+            <GlassSelect
               id="division"
               name="division"
-              className="field [&>option]:bg-ink-2 [&>option]:text-white"
+              ariaLabel="Divisi/Departement"
+              placeholder="Pilih Divisi/Departement"
               value={division}
-              onChange={(e) => {
-                setDivision(e.target.value);
+              onChange={(v) => {
+                setDivision(v);
                 clearError("division");
                 clearError("signature");
               }}
-            >
-              <option value="">Pilih Divisi/Departement</option>
-              {divisions.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+              options={divisions.map((d) => ({ value: d, label: d }))}
+            />
             <ErrorText msg={errors.division} />
           </div>
 

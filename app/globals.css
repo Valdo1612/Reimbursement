@@ -247,6 +247,115 @@
 }
 
 /* ==========================================================================
+   GLASSMORPHISM DROPDOWN (GlassSelect)
+   ========================================================================== */
+.glass-select { position: relative; width: 100%; }
+.glass-select-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(246, 181, 30, 0.3);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(246, 181, 30, 0.1) 100%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  padding: 0.8rem 1rem;
+  color: #f8f1e0;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 32px -20px rgba(0, 0, 0, 0.85);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.glass-select-trigger:hover { border-color: rgba(246, 181, 30, 0.6); }
+.glass-select-trigger:focus-visible,
+.glass-select-trigger.is-open {
+  outline: none;
+  border-color: rgba(246, 181, 30, 0.8);
+  box-shadow:
+    0 0 0 3px rgba(246, 181, 30, 0.16),
+    0 18px 44px -22px rgba(246, 181, 30, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.glass-select-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.glass-select-compact { border-radius: 0.75rem; padding: 0.55rem 0.75rem; font-size: 0.8rem; }
+.glass-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glass-select-placeholder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(248, 241, 224, 0.45); }
+.glass-select-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--gold-soft, #ffd97a);
+  transition: transform 0.2s ease;
+}
+.glass-select-trigger.is-open .glass-select-chevron { transform: rotate(180deg); }
+
+.glass-select-panel {
+  position: fixed;
+  z-index: 130;
+  overflow-y: auto;
+  padding: 0.35rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(246, 181, 30, 0.38);
+  background: linear-gradient(165deg, rgba(40, 31, 15, 0.78) 0%, rgba(10, 8, 5, 0.86) 100%);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  box-shadow:
+    0 28px 70px -24px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 44px -20px rgba(246, 181, 30, 0.55);
+  animation: glass-select-in 0.16s ease-out;
+}
+@keyframes glass-select-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.glass-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  font-size: 0.82rem;
+  color: #f8f1e0;
+  cursor: pointer;
+  user-select: none;
+}
+.glass-select-option-label { min-width: 0; overflow-wrap: anywhere; }
+.glass-select-option.is-active { background: rgba(246, 181, 30, 0.16); }
+.glass-select-option.is-selected {
+  background: linear-gradient(90deg, rgba(246, 181, 30, 0.38), rgba(246, 181, 30, 0.12));
+  color: #fff3d6;
+  font-weight: 600;
+}
+.glass-select-option.is-disabled { opacity: 0.4; cursor: not-allowed; }
+.glass-select-check { flex: none; color: #ffd97a; font-weight: 800; }
+
+[data-theme="light"] .glass-select-trigger {
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 248, 230, 0.62) 100%);
+  border-color: rgba(160, 105, 10, 0.35);
+  color: #1d1508;
+}
+[data-theme="light"] .glass-select-placeholder { color: rgba(29, 21, 8, 0.45); }
+[data-theme="light"] .glass-select-panel {
+  background: linear-gradient(165deg, rgba(255, 253, 247, 0.88) 0%, rgba(250, 242, 222, 0.92) 100%);
+  border-color: rgba(160, 105, 10, 0.38);
+  box-shadow: 0 28px 70px -26px rgba(120, 80, 10, 0.55), 0 0 40px -22px rgba(201, 138, 16, 0.45);
+}
+[data-theme="light"] .glass-select-option { color: #1d1508; }
+[data-theme="light"] .glass-select-option.is-active { background: rgba(201, 138, 16, 0.14); }
+[data-theme="light"] .glass-select-option.is-selected {
+  background: linear-gradient(90deg, rgba(246, 181, 30, 0.42), rgba(246, 181, 30, 0.12));
+  color: #1d1508;
+}
+[data-theme="light"] .glass-select-check,
+[data-theme="light"] .glass-select-chevron { color: #8a5a05; }
+
+/* ==========================================================================
    TEMA DASHBOARD (bright / dark)
    ========================================================================== */
 :root {

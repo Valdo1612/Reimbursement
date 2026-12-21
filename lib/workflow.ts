@@ -470,6 +470,43 @@ export async function applyAction(
     } else {
       return { ok: false, error: "Aksi tidak diizinkan." };
     }
+  } else if (actor.role === "hrd_finance") {
+    // Satu akun untuk dua tahap: HRD (pending_hrd) lalu Finance (pending_finance).
+    const hrdStage = r.status === "pending_hrd";
+    const finStage = r.status === "pending_finance";
+    if (action === "approve") {
+      if (!hrdStage && !finStage)
+        return { ok: false, error: "Pengajuan ini tidak menunggu approval HRD atau Finance." };
+      actorLabel = hrdStage ? "HRD" : "Finance";
+      newStatus = hrdStage ? "pending_finance" : "approved_finance";
+      rejectedBy = null;
+      entryAction = "approve";
+      eventAksi = hrdStage ? "approve_hrd" : "approve_finance";
+      note = hrdStage
+        ? "Disetujui HRD - menunggu approval Finance."
+        : "Disetujui Finance - siap dibayar.";
+    } else if (action === "reject") {
+      if (!hrdStage && !finStage)
+        return { ok: false, error: "Pengajuan ini tidak menunggu approval HRD atau Finance." };
+      actorLabel = hrdStage ? "HRD" : "Finance";
+      newStatus = "rejected";
+      rejectedBy = hrdStage ? "HRD" : "Finance";
+      entryAction = "reject";
+      eventAksi = hrdStage ? "reject_hrd" : "reject_finance";
+      note = hrdStage ? "Ditolak HRD." : "Ditolak Finance.";
+    } else if (action === "resubmit") {
+      if (r.status !== "rejected" || (r.rejected_by !== "HRD" && r.rejected_by !== "Finance"))
+        return { ok: false, error: "Hanya pengajuan yang ditolak HRD atau Finance yang dapat di-re-submit." };
+      const by = r.rejected_by;
+      actorLabel = by;
+      newStatus = by === "HRD" ? "pending_hrd" : "pending_finance";
+      rejectedBy = null;
+      entryAction = "resubmit";
+      eventAksi = by === "HRD" ? "resubmit" : "cancel_reject";
+      note = `Re-Submitted oleh ${by} - kembali pending.`;
+    } else {
+      return { ok: false, error: "Aksi tidak diizinkan." };
+    }
   } else if (actor.role === "superadmin") {
     actorLabel = "Super Admin";
     if (action === "superadmin_approve") {

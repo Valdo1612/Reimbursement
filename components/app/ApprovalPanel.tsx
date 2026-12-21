@@ -12,7 +12,7 @@ import {
   Toast,
 } from "./Ui";
 
-type Stage = "hrd" | "finance";
+type Stage = "hrd" | "finance" | "hrd_finance";
 type ConfirmState = { kind: "approve" | "reject" | "resubmit"; ids: string[]; bulk: boolean };
 
 function CounterCard({
@@ -164,13 +164,28 @@ export default function ApprovalPanel({
   const [pdfTarget, setPdfTarget] = useState<AppRequest | null>(null);
   const [pictMsg, setPictMsg] = useState<string | null>(null);
 
-  const stage = role === "hrd" ? "pending_hrd" : "pending_finance";
-  const rejectedBy = role === "hrd" ? "HRD" : "Finance";
+  // HRD & Finance: satu akun menangani tahap HRD (pending_hrd) lalu Finance (pending_finance).
+  const stages: string[] = useMemo(
+    () =>
+      role === "hrd"
+        ? ["pending_hrd"]
+        : role === "finance"
+          ? ["pending_finance"]
+          : ["pending_hrd", "pending_finance"],
+    [role],
+  );
+  const rejectors: string[] = useMemo(
+    () =>
+      role === "hrd" ? ["HRD"] : role === "finance" ? ["Finance"] : ["HRD", "Finance"],
+    [role],
+  );
 
   const baseRows = useMemo(() => {
-    if (menuKey === "approval") return requests.filter((r) => r.status === stage);
-    return requests.filter((r) => r.status === "rejected" && r.rejectedBy === rejectedBy);
-  }, [menuKey, requests, stage, rejectedBy]);
+    if (menuKey === "approval") return requests.filter((r) => stages.includes(r.status));
+    return requests.filter(
+      (r) => r.status === "rejected" && r.rejectedBy !== null && rejectors.includes(r.rejectedBy),
+    );
+  }, [menuKey, requests, stages, rejectors]);
 
   const rows = useMemo(() => {
     const qn = queryNama.trim().toLowerCase();

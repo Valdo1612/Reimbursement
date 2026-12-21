@@ -1,12 +1,13 @@
 // Tipe bersama untuk server dan browser (tanpa secret).
 
-export const ROLES = ["pekerja", "hrd", "finance", "superadmin"] as const;
+export const ROLES = ["pekerja", "hrd", "finance", "hrd_finance", "superadmin"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const roleLabel: Record<Role, string> = {
   pekerja: "Pekerja",
   hrd: "HRD",
   finance: "Finance",
+  hrd_finance: "HRD & Finance",
   superadmin: "Super Admin",
 };
 
@@ -27,6 +28,13 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
     { key: "selesai", label: "Selesai", soon: true },
   ],
   finance: [
+    { key: "pengajuan", label: "Pengajuan" },
+    { key: "approval", label: "Approval" },
+    { key: "reject", label: "Reject" },
+    { key: "upload", label: "Upload Bukti Transfer", soon: true },
+    { key: "selesai", label: "Selesai", soon: true },
+  ],
+  hrd_finance: [
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },

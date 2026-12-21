@@ -28,7 +28,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const file = rows[0];
   if (!file) return NextResponse.json({ error: "File tidak ditemukan." }, { status: 404 });
 
-  const privileged = user.role === "hrd" || user.role === "finance" || user.role === "superadmin";
+  const privileged =
+    user.role === "hrd" || user.role === "finance" || user.role === "hrd_finance" || user.role === "superadmin";
   const allowed = privileged || file.owner_id === user.id || file.own_request_file || file.own_item_file;
   if (!allowed) return NextResponse.json({ error: "Tidak punya akses ke file ini." }, { status: 403 });
 
