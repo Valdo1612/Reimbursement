@@ -302,8 +302,15 @@ export function GlassSelect({
       // Scroll di dalam panel pilihan sendiri (scroll up/down daftar) JANGAN menutup panel.
       const t = e.target;
       if (t instanceof Node && (listRef.current?.contains(t) || btnRef.current?.contains(t))) return;
-      // Halaman di belakang digulir: panel fixed bisa lepas posisi, jadi tutup.
-      close();
+      // Halaman / modal di belakang digulir: ikuti posisi tombol agar panel tidak salah tempat.
+      const el = btnRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) {
+        close();
+        return;
+      }
+      place();
     };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
