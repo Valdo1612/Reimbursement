@@ -20,12 +20,12 @@ create table if not exists divisions (
 );
 
 -- Migrasi nama divisi HRD lama ke nama baru (aman untuk database yang sudah berjalan).
-update divisions set name = 'Human Resource [HRD & GA ]'
-where name = 'Human Resource [HRD]'
-  and not exists (select 1 from divisions where name = 'Human Resource [HRD & GA ]');
+update divisions set name = 'Human Resource [HRD&GA]'
+where name in ('Human Resource [HRD]', 'Human Resource [HRD & GA ]')
+  and not exists (select 1 from divisions where name = 'Human Resource [HRD&GA]');
 
 insert into divisions (name, is_core, sort_order) values
-  ('Human Resource [HRD & GA ]', true, 1),
+  ('Human Resource [HRD&GA]', true, 1),
   ('Legal', false, 2),
   ('Finance', true, 3),
   ('Teknisi', false, 4),
@@ -53,12 +53,10 @@ create table if not exists users (
   phone text,
   -- id file tanda tangan di Convex File Storage (wajib untuk divisi HRD & Finance)
   signature_file_id text,
-  -- khusus divisi Finance: true = "Ya" (menu Finance), false = "Tidak" (menu Pekerja)
+  -- jawaban pop-up Sign Up divisi Finance dan HRD&GA
   finance_same_as_hrd boolean,
   -- menu yang dinonaktifkan Super Admin: {"approval": false, ...}
   menu_access jsonb not null default '{}'::jsonb,
-  -- permintaan fitur/akses dari user ke Super Admin
-  access_request text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

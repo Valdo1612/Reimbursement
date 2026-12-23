@@ -312,7 +312,7 @@ export default function ApprovalPanel({
       const text =
         action === "approve"
           ? anyBudgetFinal
-            ? `${okCount} pengajuan di-approve oleh ${who}. Pengajuan Budgeting masuk "Pending Proof Required for Budgeting".`
+            ? `${okCount} pengajuan di-approve oleh ${who}. Pengajuan Budgeting masuk "Pending - Bukti bayar Budgeting".`
             : `${okCount} pengajuan di-approve oleh ${who}.`
           : action === "reject"
             ? `${okCount} pengajuan di-reject oleh ${who}. Status menjadi "Pengajuan di Tolak".`

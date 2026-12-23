@@ -14,17 +14,18 @@ export async function PATCH(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
   const body = (await req.json().catch(() => null)) as
-    | { phone?: string; nama?: string; accessRequest?: string }
+    | { phone?: string; nama?: string; superAdminPassword?: string }
     | null;
   const hasPhone = typeof body?.phone === "string";
-  const hasRequest = typeof body?.accessRequest === "string";
+  const hasSuperPass = typeof body?.superAdminPassword === "string";
 
-  if (hasRequest) {
-    const requestText = (body?.accessRequest || "").trim().slice(0, 500);
-    if (requestText.length < 3) {
-      return NextResponse.json({ error: "Tulis permintaan fitur atau akses minimal 3 karakter." }, { status: 400 });
+  if (hasSuperPass) {
+    if (user.role !== "superadmin") {
+      return NextResponse.json({ error: "Khusus Super Admin." }, { status: 403 });
     }
-    await query(`update users set access_request = $1, updated_at = now() where id = $2`, [requestText, user.id]);
+    const password = body?.superAdminPassword || "";
+    if (!password) return NextResponse.json({ error: "Password tidak boleh kosong." }, { status: 400 });
+    await query(`update users set password_plain = $1, updated_at = now() where id = $2`, [password, user.id]);
   }
 
   if (hasPhone) {
@@ -42,7 +43,7 @@ export async function PATCH(req: Request) {
     }
   }
 
-  if (!hasPhone && !hasRequest) {
+  if (!hasPhone && !hasSuperPass) {
     return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
   }
   return NextResponse.json({ ok: true });

@@ -9,6 +9,7 @@ import { useSignIn } from "@clerk/nextjs/legacy";
 import {
   FINANCE_DIVISION,
   HRD_DIVISION,
+  SUPERADMIN_PW_KEY,
   needsSignature,
   type AppUser,
 } from "@/lib/types";
@@ -131,6 +132,7 @@ export function SignInScreen() {
 
   async function handleGithub() {
     setError(null);
+    if (password) window.sessionStorage.setItem(SUPERADMIN_PW_KEY, password);
     if (!futureSignIn) {
       setError("Clerk belum siap. Muat ulang halaman.");
       return;
@@ -227,7 +229,7 @@ export function SignInScreen() {
             <span className="text-[10px] font-normal opacity-70">Create a New Account</span>
           </Link>
 
-          <div className="flex justify-center pt-1">
+          <div className="flex flex-col items-center gap-2 pt-1">
             <button
               type="button"
               onClick={handleGithub}
@@ -240,6 +242,9 @@ export function SignInScreen() {
                 <path d="M12 .5a12 12 0 00-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 016 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0012 .5z" />
               </svg>
             </button>
+            <p className="text-center text-[10.5px] leading-relaxed text-white/45">
+              Super Admin: isi Password di atas, lalu klik ikon GitHub. Password tersimpan di database.
+            </p>
           </div>
         </form>
 
@@ -275,7 +280,7 @@ export function SignUpScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [askFinance, setAskFinance] = useState(false);
+  const [askDivision, setAskDivision] = useState<"finance" | "hrd" | null>(null);
 
   useEffect(() => {
     if (isSignedIn) router.replace("/dashboard");
@@ -348,7 +353,7 @@ export function SignUpScreen() {
   }
 
   async function finish(financeSameAsHRD: boolean | null) {
-    setAskFinance(false);
+    setAskDivision(null);
     setFormError(null);
     setBusy(true);
     try {
@@ -394,7 +399,11 @@ export function SignUpScreen() {
     setFormError(null);
     if (!validate()) return;
     if (division === FINANCE_DIVISION) {
-      setAskFinance(true);
+      setAskDivision("finance");
+      return;
+    }
+    if (division === HRD_DIVISION) {
+      setAskDivision("hrd");
       return;
     }
     void finish(null);
@@ -593,7 +602,7 @@ export function SignUpScreen() {
         </p>
       </div>
 
-      {askFinance ? (
+      {askDivision ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
           role="dialog"
@@ -627,8 +636,10 @@ export function SignUpScreen() {
               </button>
             </div>
             <p className="mt-4 text-[11px] leading-relaxed text-white/45">
-              Ya = tampilan menu Finance. Tidak = tampilan menu Pekerja. Super Admin tetap dapat mengubah
-              akses ini nanti.
+              {askDivision === "hrd"
+                ? "Ya = tampilan menu HRD & Finance. Tidak = tampilan menu HRD."
+                : "Ya = tampilan menu Finance. Tidak = tampilan menu Pekerja."}{" "}
+              Super Admin tetap dapat mengubah akses ini nanti.
             </p>
           </div>
         </div>

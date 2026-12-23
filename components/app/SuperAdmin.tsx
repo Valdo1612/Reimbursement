@@ -36,7 +36,6 @@ export type AccountRow = {
   signatureName: string | null;
   financeSameAsHRD: boolean | null;
   access: Record<string, boolean>;
-  accessRequest: string | null;
 };
 
 type OwnerGroup = {
@@ -337,7 +336,7 @@ function AccountPanel({
                 key={u.id}
                 className="rounded-2xl border p-4"
                 style={{
-                  borderColor: u.accessRequest ? "var(--gold)" : "var(--line)",
+                  borderColor: "var(--line)",
                   background: "var(--card)",
                 }}
               >
@@ -351,31 +350,19 @@ function AccountPanel({
                   <span className={`chip ${u.role === "pekerja" ? "" : "chip-gold"}`}>{roleLabel[u.role]}</span>
                 </div>
 
-                {u.division === FINANCE_DIVISION ? (
+                {u.division === FINANCE_DIVISION || u.division === HRD_DIVISION ? (
                   <p className="mt-2 text-[11px] soft">
-                    Finance sama seperti HRD:{" "}
+                    {u.division === FINANCE_DIVISION ? "Finance sama seperti HRD" : "HRD&GA sama seperti Finance"}:{" "}
                     <b className={u.financeSameAsHRD ? "tx-gold" : ""}>
-                      {u.financeSameAsHRD ? "Ya (dashboard Finance)" : "Tidak (dashboard Pekerja)"}
+                      {u.division === FINANCE_DIVISION
+                        ? u.financeSameAsHRD
+                          ? "Ya (dashboard Finance)"
+                          : "Tidak (dashboard Pekerja)"
+                        : u.financeSameAsHRD
+                          ? "Ya (dashboard HRD & Finance)"
+                          : "Tidak (dashboard HRD)"}
                     </b>
                   </p>
-                ) : null}
-
-                {u.accessRequest ? (
-                  <div className="mt-3 rounded-xl border border-gold/30 bg-gold/[0.08] p-3">
-                    <p className="text-[10px] font-semibold tracking-wider uppercase tx-gold">
-                      Permintaan Fitur
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed">{u.accessRequest}</p>
-                    <PressButton
-                      size="sm"
-                      variant="blue"
-                      disabled={patchBusyId === u.id}
-                      onClick={() => void patchUser(u.id, { clearAccessRequest: true })}
-                      className="mt-2"
-                    >
-                      ✓ Tandai Selesai
-                    </PressButton>
-                  </div>
                 ) : null}
 
                 <p className="mt-3 text-[11px] font-semibold tracking-wider uppercase soft">Tampilan Dashboard</p>
@@ -393,7 +380,11 @@ function AccountPanel({
                           void patchUser(u.id, {
                             role: r,
                             access: {},
-                            ...(u.division === FINANCE_DIVISION ? { financeSameAsHRD: r !== "pekerja" } : {}),
+                            ...(u.division === FINANCE_DIVISION
+                              ? { financeSameAsHRD: r !== "pekerja" }
+                              : u.division === HRD_DIVISION
+                                ? { financeSameAsHRD: r === "hrd_finance" }
+                                : {}),
                           });
                         }}
                         className={`chip cursor-pointer ${activeRole ? "chip-gold" : ""}`}

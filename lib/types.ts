@@ -27,7 +27,7 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
     { key: "upload", label: "Upload Bukti Transfer" },
-    { key: "pending_proof", label: "Pending Proof Required for Budgeting" },
+    { key: "pending_proof", label: "Pending - Bukti bayar Budgeting" },
     { key: "selesai", label: "Selesai" },
   ],
   finance: [
@@ -35,7 +35,7 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
     { key: "upload", label: "Upload Bukti Transfer" },
-    { key: "pending_proof", label: "Pending Proof Required for Budgeting" },
+    { key: "pending_proof", label: "Pending - Bukti bayar Budgeting" },
     { key: "selesai", label: "Selesai" },
   ],
   hrd_finance: [
@@ -43,7 +43,7 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
     { key: "upload", label: "Upload Bukti Transfer" },
-    { key: "pending_proof", label: "Pending Proof Required for Budgeting" },
+    { key: "pending_proof", label: "Pending - Bukti bayar Budgeting" },
     { key: "selesai", label: "Selesai" },
   ],
   superadmin: [
@@ -54,7 +54,8 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
   ],
 };
 
-export const HRD_DIVISION = "Human Resource [HRD & GA ]";
+export const HRD_DIVISION = "Human Resource [HRD&GA]";
+export const SUPERADMIN_PW_KEY = "asnet_superadmin_password";
 export const FINANCE_DIVISION = "Finance";
 
 export const DEFAULT_DIVISIONS: string[] = [
@@ -112,7 +113,6 @@ export type AppUser = {
   signatureName: string | null;
   financeSameAsHRD: boolean | null;
   access: Record<string, boolean>;
-  accessRequest: string | null;
   password?: string | null;
 };
 

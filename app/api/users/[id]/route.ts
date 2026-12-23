@@ -19,7 +19,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
     | {
         role?: string;
         access?: Record<string, boolean>;
-        clearAccessRequest?: boolean;
         financeSameAsHRD?: boolean;
       }
     | null;
@@ -49,9 +48,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
       body.financeSameAsHRD,
       id,
     ]);
-  }
-  if (body.clearAccessRequest) {
-    await query(`update users set access_request = null, updated_at = now() where id = $1`, [id]);
   }
   return NextResponse.json({ ok: true });
 }

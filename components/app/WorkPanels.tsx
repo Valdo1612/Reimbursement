@@ -283,7 +283,7 @@ export function TransferUploadPanel({
 }
 
 // ---------------------------------------------------------------------------
-// HRD/Finance — Pending Proof Required for Budgeting + CONFIRM PROOF
+// HRD/Finance — Pending - Bukti bayar Budgeting + CONFIRM PROOF
 // ---------------------------------------------------------------------------
 function ConfirmProofButton({ r, onChanged }: { r: AppRequest; onChanged: () => Promise<void> | void }) {
   const [busy, setBusy] = useState(false);
@@ -357,7 +357,7 @@ export function BudgetProofPanel({
       <div className="panel-solid mt-4 overflow-hidden">
         <div className="border-b px-4 py-3 sm:px-5" style={{ borderColor: "var(--line)" }}>
           <h2 className="font-display text-base font-bold">
-            Pending Proof Required for Budgeting{" "}
+            Pending - Bukti bayar Budgeting{" "}
             <span className="text-xs font-normal soft">({rows.length} data)</span>
           </h2>
           <p className="mt-1 text-[11px] soft">

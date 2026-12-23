@@ -77,8 +77,10 @@ export async function POST(req: Request) {
 
   let role: Role = "pekerja";
   let financeSame: boolean | null = null;
-  if (division === HRD_DIVISION) role = "hrd";
-  else if (division === FINANCE_DIVISION) {
+  if (division === HRD_DIVISION) {
+    financeSame = financeAnswer === "true";
+    role = financeSame ? "hrd_finance" : "hrd";
+  } else if (division === FINANCE_DIVISION) {
     financeSame = financeAnswer === "true";
     role = financeSame ? "finance" : "pekerja";
   }

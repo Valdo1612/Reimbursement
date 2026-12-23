@@ -10,6 +10,7 @@ import {
   FINANCE_DIVISION,
   HRD_DIVISION,
   MENUS_BY_ROLE,
+  SUPERADMIN_PW_KEY,
   roleLabel,
   statusLabel,
   type AppRequest,
@@ -102,6 +103,23 @@ export default function Dashboard() {
       hasMeRef.current = true;
       setMe(meData.user);
       setLoadError(null);
+      const pendingPw = window.sessionStorage.getItem(SUPERADMIN_PW_KEY);
+      if (pendingPw) {
+        if (meData.user.role === "superadmin") {
+          try {
+            const pwRes = await fetch("/api/me", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ superAdminPassword: pendingPw }),
+            });
+            if (pwRes.ok) window.sessionStorage.removeItem(SUPERADMIN_PW_KEY);
+          } catch {
+            // coba lagi pada refresh berikutnya
+          }
+        } else {
+          window.sessionStorage.removeItem(SUPERADMIN_PW_KEY);
+        }
+      }
       const [reqRes, divRes] = await Promise.all([
         fetchWithTimeout("/api/requests"),
         fetchWithTimeout("/api/divisions"),
@@ -494,9 +512,6 @@ function ProfilePanel({ user, onSaved }: { user: AppUser; onSaved: () => Promise
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const [sigBusy, setSigBusy] = useState(false);
   const [sigMsg, setSigMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
-  const [featureReq, setFeatureReq] = useState(user.accessRequest ?? "");
-  const [reqBusy, setReqBusy] = useState(false);
-  const [reqMsg, setReqMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const sigEligible =
     user.division === HRD_DIVISION ||
     user.division === FINANCE_DIVISION ||
@@ -525,34 +540,6 @@ function ProfilePanel({ user, onSaved }: { user: AppUser; onSaved: () => Promise
       setSigMsg({ text: "Tidak dapat menghubungi server.", tone: "error" });
     } finally {
       setSigBusy(false);
-    }
-  }
-
-  async function sendFeatureRequest() {
-    const text = featureReq.trim();
-    if (text.length < 3) {
-      setReqMsg({ text: "Tulis permintaan fitur atau akses minimal 3 karakter.", tone: "error" });
-      return;
-    }
-    setReqBusy(true);
-    setReqMsg(null);
-    try {
-      const res = await fetch("/api/me", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessRequest: text }),
-      });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        setReqMsg({ text: data.error || "Gagal mengirim permintaan.", tone: "error" });
-        return;
-      }
-      setReqMsg({ text: "Permintaan terkirim ke Super Admin.", tone: "ok" });
-      await onSaved();
-    } catch {
-      setReqMsg({ text: "Tidak dapat menghubungi server.", tone: "error" });
-    } finally {
-      setReqBusy(false);
     }
   }
 
@@ -670,39 +657,22 @@ function ProfilePanel({ user, onSaved }: { user: AppUser; onSaved: () => Promise
           <p>Peran: <b>{roleLabel[user.role]}</b></p>
           {user.financeSameAsHRD !== null ? (
             <p className="mt-1">
-              Jawaban Finance: <b>{user.financeSameAsHRD ? "Ya (menu Finance)" : "Tidak (menu Pekerja)"}</b>
+              Jawaban {user.division === HRD_DIVISION ? "HRD&GA" : "Finance"}:{" "}
+              <b>
+                {user.division === HRD_DIVISION
+                  ? user.financeSameAsHRD
+                    ? "Ya (menu HRD & Finance)"
+                    : "Tidak (menu HRD)"
+                  : user.financeSameAsHRD
+                    ? "Ya (menu Finance)"
+                    : "Tidak (menu Pekerja)"}
+              </b>
             </p>
           ) : null}
           <p className="mt-1">Menu aktif: {MENUS_BY_ROLE[user.role].filter((m) => user.access[m.key] !== false).map((m) => m.label).join(", ") || "-"}</p>
         </div>
       </div>
 
-      {user.role !== "superadmin" ? (
-        <div className="panel-solid p-5 lg:col-span-2">
-          <h2 className="font-display text-base font-bold">Minta Fitur / Akses</h2>
-          <p className="mt-1 text-[11px] soft">
-            Tulis fitur atau akses yang Anda butuhkan. Super Admin akan melihat permintaan ini dan dapat
-            mengaktifkannya cukup dengan klik tombol fitur.
-          </p>
-          {user.accessRequest ? (
-            <p className="mt-3 rounded-xl border border-gold/25 bg-gold/[0.06] px-3 py-2.5 text-xs">
-              Permintaan terakhir: <b>{user.accessRequest}</b>
-            </p>
-          ) : null}
-          <textarea
-            className="field2 mt-3 min-h-20 w-full"
-            value={featureReq}
-            maxLength={500}
-            onChange={(e) => setFeatureReq(e.target.value)}
-            placeholder="Contoh: Saya butuh akses menu Approval dan Upload Bukti Transfer."
-            aria-label="Permintaan fitur atau akses"
-          />
-          {reqMsg ? <Toast message={reqMsg.text} tone={reqMsg.tone} /> : null}
-          <PressButton className="mt-3" onClick={() => void sendFeatureRequest()} disabled={reqBusy}>
-            {reqBusy ? "Mengirim…" : "📨 Kirim Permintaan ke Super Admin"}
-          </PressButton>
-        </div>
-      ) : null}
     </div>
   );
 }

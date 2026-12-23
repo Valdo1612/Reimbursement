@@ -23,11 +23,9 @@ export async function GET() {
     signature_name: string | null;
     finance_same_as_hrd: boolean | null;
     menu_access: Record<string, boolean> | null;
-    access_request: string | null;
   }>(
     `select u.id, u.nama, u.username, u.email, d.name as division, u.role, u.phone,
-            u.password_plain, u.signature_file_id, u.signature_name, u.finance_same_as_hrd, u.menu_access,
-            u.access_request
+            u.password_plain, u.signature_file_id, u.signature_name, u.finance_same_as_hrd, u.menu_access
      from users u join divisions d on d.id = u.division_id
      order by u.created_at asc`,
   );
@@ -45,7 +43,6 @@ export async function GET() {
       signatureName: r.signature_name,
       financeSameAsHRD: r.finance_same_as_hrd,
       access: r.menu_access ?? {},
-      accessRequest: r.access_request ?? null,
     })),
   });
 }
