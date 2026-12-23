@@ -11,10 +11,10 @@ import {
 import { LOGO_JPG_BASE64 } from "./pdf-assets";
 import type { DecisionEntry, Kategori } from "./types";
 import {
+  formatAngkaRupiah,
   formatLocalDateId,
   formatLocalTimeId,
   formatNomor,
-  formatRupiah,
   formatTanggal,
 } from "./format";
 
@@ -179,35 +179,36 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
   }
 
   // ------------------------------------------------------------------ header
+  // Row 1: hijau tua, logo ASNET (kotak hitam) di kiri, nama perusahaan center terhadap lebar penuh.
   const headerH = 50;
-  rect(0, 0, W, headerH, { border: true });
-  rect(0, 0, 118, headerH, { fill: rgb(0.02, 0.02, 0.02), border: true });
-  const logoH = 40;
-  const logoW = Math.min(106, (logo.width / logo.height) * logoH);
+  const logoBoxW = 108;
+  rect(0, 0, W, headerH, { fill: GREEN, border: true });
+  rect(0, 0, logoBoxW, headerH, { fill: rgb(0.02, 0.02, 0.02), border: true });
+  const logoH = 38;
+  const logoW = Math.min(96, (logo.width / logo.height) * logoH);
   page.drawImage(logo, {
-    x: M + (118 - logoW) / 2,
-    y: ty(headerH - (headerH - logoH) / 2) - logoH,
+    x: M + (logoBoxW - logoW) / 2,
+    y: ty(headerH / 2) - logoH / 2,
     width: logoW,
     height: logoH,
   });
-  rect(118, 0, W - 118, headerH, { fill: GREEN });
-  text("PT. USAHA ADI SANGGORO (ASNET)", 118, 25 + 5.2, {
+  text("PT. USAHA ADI SANGGORO (ASNET)", 0, headerH / 2 - 15 * 0.47, {
     size: 15,
     font: bold,
     color: WHITE,
     align: "center",
-    width: W - 118,
+    width: W,
   });
 
-  // ------------------------------------------------------------------- title
+  // Row 2: latar putih, judul dan nomor surat center terhadap lebar dokumen.
   const titleT = headerH;
-  const titleH = 42;
+  const titleH = 46;
   const titleText =
     input.kategori === "Reimburse"
       ? "FORM PENGAJUAN REIMBURSEMENT KARYAWAN"
       : "FORM PENGAJUAN BUDGETING EVENT KARYAWAN";
-  text(titleText, 0, titleT + 13 + 4.2, { size: 13, font: bold, color: GREEN_DARK, align: "center", width: W });
-  text(input.nomor, 0, titleT + 29 + 4, { size: 12, font: bold, color: BLACK, align: "center", width: W });
+  text(titleText, 0, titleT + 16 - 13 * 0.47, { size: 13, font: bold, color: GREEN_DARK, align: "center", width: W });
+  text(input.nomor, 0, titleT + 32 - 12 * 0.47, { size: 12, font: bold, color: BLACK, align: "center", width: W });
 
   // -------------------------------------------------------------- info grid
   const infoT = titleT + titleH;
@@ -250,6 +251,30 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
   const maxRows = 10;
   const cols = [0.05, 0.115, 0.14, 0.3, 0.075, 0.16, 0.16].map((x) => x * W);
   const headers = ["No", "Tanggal", "Jenis Pengeluaran", "Deskripsi", "Qty Bon", "Nominal", "Bukti"];
+  const buktiCells: { idx: number; x: number; t: number }[] = [];
+  const buktiPages: (number | null)[] = input.items.map(() => null);
+
+  type TextOpts = {
+    size: number;
+    font?: PDFFont;
+    color?: ReturnType<typeof rgb>;
+    align?: "left" | "center" | "right";
+    width?: number;
+  };
+  function drawNominalOn(
+    write: (s: string, x: number, t: number, opts: TextOpts) => void,
+    nominal: number,
+    x: number,
+    t: number,
+    w: number,
+    size: number,
+    isBold: boolean,
+    pad = 4,
+  ) {
+    const f = isBold ? bold : font;
+    write("Rp", x + pad, t, { size, font: f });
+    write(formatAngkaRupiah(nominal), x, t, { size, font: f, align: "right", width: w - pad });
+  }
   rect(0, tableT, W, headH, { fill: GREEN });
   {
     let cx = 0;
@@ -300,39 +325,31 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
       x += cols[3];
       text(String(it.qty), x, cy, { size: 8.5, align: "center", width: cols[4] });
       x += cols[4];
-      text(formatRupiah(it.nominal), x, cy, { size: 8.2, align: "center", width: cols[5] });
+      drawNominalOn(text, it.nominal, x, cy, cols[5], 8.2, false);
       x += cols[5];
-      const buktiText = it.bukti || "";
-      const buktiLines = wrap(font, buktiText, 6.8, cols[6] - 6, 2);
-      if (buktiLines.length === 1) text(buktiLines[0], x + 3, cy, { size: 6.8, color: GRAY });
-      else {
-        text(buktiLines[0], x + 3, t + 4.5, { size: 6.6, color: GRAY });
-        text(buktiLines[1], x + 3, t + 12, { size: 6.6, color: GRAY });
-      }
+      buktiCells.push({ idx: i, x, t });
     }
   }
 
   // -------------------------------------------------------------- total row
+  // Menyatu dengan tabel utama: label colspan 2 (Deskripsi + Qty Bon), nilai tepat di kolom Nominal.
   const totalT = bodyT + maxRows * itemRowH;
   const totalH = 18;
-  const lblX = W * 0.31;
-  const lblW = W * 0.37;
-  rect(lblX, totalT, lblW, totalH, { fill: LIGHT_GREEN, border: true });
-  text("TOTAL PENGAJUAN", lblX, totalT + totalH / 2 - 3.2, {
+  const edges = [0];
+  for (const cw of cols) edges.push(edges[edges.length - 1] + cw);
+  rect(0, totalT, W, totalH, { border: true });
+  rect(0, totalT, edges[3], totalH, { border: true });
+  rect(edges[3], totalT, edges[5] - edges[3], totalH, { fill: LIGHT_GREEN, border: true });
+  text("TOTAL PENGAJUAN", edges[3], totalT + totalH / 2 - 9.5 * 0.47, {
     size: 9.5,
     font: bold,
     color: BLACK,
     align: "center",
-    width: lblW,
+    width: edges[5] - edges[3],
   });
-  rect(lblX + lblW, totalT, W * 0.24, totalH, { border: true });
-  text(formatRupiah(input.total), lblX + lblW, totalT + totalH / 2 - 3.6, {
-    size: 10.5,
-    font: bold,
-    color: BLACK,
-    align: "center",
-    width: W * 0.24,
-  });
+  rect(edges[5], totalT, edges[6] - edges[5], totalH, { border: true });
+  drawNominalOn(text, input.total, edges[5], totalT + totalH / 2 - 10.5 * 0.47, edges[6] - edges[5], 10.5, true, 5);
+  rect(edges[6], totalT, edges[7] - edges[6], totalH, { border: true });
 
   // ---------------------------------------------------------------- statement
   const stT = totalT + totalH + 4;
@@ -632,17 +649,159 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
   }
 
   // Lampiran bukti per baris (Reimburse sejak pengajuan; Budgeting setelah upload bukti).
+  // Setiap bukti dicetak di halaman baru dengan detail baris di bagian atas.
+  function painterFor(p: PDFPage) {
+    const t2 = (t: number) => PAGE_H - M - t;
+    const r2 = (x: number, t: number, w: number, h: number, opts?: { fill?: ReturnType<typeof rgb>; border?: boolean }) => {
+      p.drawRectangle({
+        x: M + x,
+        y: t2(t + h),
+        width: w,
+        height: h,
+        color: opts?.fill,
+        borderColor: opts?.border ? BORDER : undefined,
+        borderWidth: opts?.border ? 0.6 : 0,
+      });
+    };
+    const w2 = (s: string, x: number, t: number, opts: TextOpts) => {
+      const f = opts.font ?? font;
+      const size = opts.size;
+      const txt = clean(s);
+      let dx = x;
+      const tw = f.widthOfTextAtSize(txt, size);
+      if (opts.align === "center" && opts.width !== undefined) dx = x + (opts.width - tw) / 2;
+      if (opts.align === "right" && opts.width !== undefined) dx = x + opts.width - tw;
+      p.drawText(txt, { x: M + dx, y: t2(t) - size * 0.82, size, font: f, color: opts.color ?? BLACK });
+    };
+    return { rect: r2, text: w2 };
+  }
+
+  function drawProofDetailHeader(
+    paint: ReturnType<typeof painterFor>,
+    it: PdfItem,
+    rowNo: number,
+    fileName: string,
+  ): number {
+    const barH = 24;
+    paint.rect(0, 0, W, barH, { fill: GREEN });
+    paint.text(fit(bold, `LAMPIRAN BUKTI BAYAR - BARIS ${rowNo}`, 9.5, W * 0.45), 8, barH / 2 - 9.5 * 0.47, {
+      size: 9.5,
+      font: bold,
+      color: WHITE,
+    });
+    paint.text(fit(font, fileName, 8.5, W * 0.5), 0, barH / 2 - 8.5 * 0.47, {
+      size: 8.5,
+      color: WHITE,
+      align: "right",
+      width: W - 8,
+    });
+
+    const detailCols = [0.06, 0.1, 0.16, 0.38, 0.08, 0.22].map((r) => r * W);
+    const detailHeaders = ["No", "Tanggal", "Jenis Pengeluaran", "Deskripsi", "Qty Bon", "Nominal"];
+    const labelT = barH + 4;
+    const labelH = 14;
+    const valueT = labelT + labelH;
+    const valueH = 17;
+    paint.rect(0, labelT, W, labelH + valueH, { border: true });
+    let cx = 0;
+    for (let c = 0; c < detailCols.length; c++) {
+      paint.rect(cx, labelT, detailCols[c], labelH, { fill: LIGHT_GREEN, border: true });
+      paint.text(detailHeaders[c], cx, labelT + labelH / 2 - 7.4 * 0.47, {
+        size: 7.4,
+        font: bold,
+        color: GRAY,
+        align: "center",
+        width: detailCols[c],
+      });
+      paint.rect(cx, valueT, detailCols[c], valueH, { border: true });
+      cx += detailCols[c];
+    }
+    const valT = valueT + valueH / 2 - 8.5 * 0.47;
+    let vx = 0;
+    paint.text(String(rowNo), vx, valT, { size: 8.5, font: bold, align: "center", width: detailCols[0] });
+    vx += detailCols[0];
+    paint.text(formatTanggalShort(it.tanggal), vx, valT, { size: 8.5, align: "center", width: detailCols[1] });
+    vx += detailCols[1];
+    paint.text(fit(font, it.jenis, 8.5, detailCols[2] - 8), vx + 4, valT, { size: 8.5 });
+    vx += detailCols[2];
+    paint.text(fit(font, it.deskripsi, 8.5, detailCols[3] - 8), vx + 4, valT, { size: 8.5 });
+    vx += detailCols[3];
+    paint.text(String(it.qty), vx, valT, { size: 8.5, align: "center", width: detailCols[4] });
+    vx += detailCols[4];
+    drawNominalOn(paint.text, it.nominal, vx, valT, detailCols[5], 8.5, true, 4);
+    return valueT + valueH + 5;
+  }
+
+  function appendProofImagePage(it: PdfItem, rowNo: number, img: PDFImage, fileName: string): number {
+    const p = newLandscapePage();
+    const paint = painterFor(p);
+    const detailT = drawProofDetailHeader(paint, it, rowNo, fileName);
+    const box = { x: M, yBottom: M, w: W, h: PAGE_H - M * 2 - detailT };
+    drawImageFit(p, img, box);
+    return pdf.getPages().indexOf(p) + 1;
+  }
+
+  async function appendProofPdfPages(
+    it: PdfItem,
+    rowNo: number,
+    f: PdfFileData,
+  ): Promise<{ first: number | null; count: number }> {
+    let first: number | null = null;
+    let count = 0;
+    try {
+      const src = await PDFDocument.load(f.data, { ignoreEncryption: true });
+      const indices = src.getPageIndices();
+      for (const idx of indices) {
+        const [emb] = await pdf.embedPdf(f.data, [idx]);
+        const p = newLandscapePage();
+        const paint = painterFor(p);
+        const detailT = drawProofDetailHeader(paint, it, rowNo, f.name);
+        const box = { x: M, yBottom: M, w: W, h: PAGE_H - M * 2 - detailT };
+        const s = Math.min(box.w / emb.width, box.h / emb.height);
+        const dw = emb.width * s;
+        const dh = emb.height * s;
+        p.drawPage(emb, {
+          x: box.x + (box.w - dw) / 2,
+          y: box.yBottom + (box.h - dh) / 2,
+          width: dw,
+          height: dh,
+        });
+        if (!first) first = pdf.getPages().indexOf(p) + 1;
+        count++;
+      }
+      return { first, count };
+    } catch {
+      const copied = await appendPdfFile(f);
+      if (copied.first) first = pdf.getPages().indexOf(copied.first) + 1;
+      return { first, count: copied.count };
+    }
+  }
+
   for (let i = 0; i < input.items.length; i++) {
     const it = input.items[i];
     if (!it.buktiFileId) continue;
     const f = files[it.buktiFileId];
     if (!f) continue;
-    const label = `LAMPIRAN BUKTI - Baris ${i + 1} - ${f.name}`;
     const img = await embedAnyImage(f);
     if (img) {
-      appendTransferOrProofPage(f, label, img);
+      buktiPages[i] = appendProofImagePage(it, i + 1, img, f.name);
     } else if (isPdfFile(f)) {
-      await appendPdfFile(f);
+      const res = await appendProofPdfPages(it, i + 1, f);
+      buktiPages[i] = res.first;
+    }
+  }
+
+  // Tulis kolom Bukti di halaman 1 setelah nomor halaman lampiran diketahui.
+  for (const cell of buktiCells) {
+    const it = input.items[cell.idx];
+    const pageNo = buktiPages[cell.idx];
+    const buktiText = pageNo ? `Lihat bukti pada Halaman ${pageNo}` : it.bukti || "";
+    const buktiLines = wrap(font, buktiText, 6.8, cols[6] - 6, 2);
+    if (buktiLines.length === 1) {
+      text(buktiLines[0], cell.x + 3, cell.t + itemRowH / 2 - 3, { size: 6.8, color: GRAY });
+    } else {
+      text(buktiLines[0], cell.x + 3, cell.t + 4.5, { size: 6.6, color: GRAY });
+      text(buktiLines[1], cell.x + 3, cell.t + 12, { size: 6.6, color: GRAY });
     }
   }
 

@@ -4,6 +4,11 @@ export function formatRupiah(nominal: number): string {
   return "Rp " + Math.round(Number(nominal) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
+/** Angka nominal tanpa awalan Rp, dengan akhiran ,- (contoh: 100.000,-). */
+export function formatAngkaRupiah(nominal: number): string {
+  return Math.round(Number(nominal) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + ",-";
+}
+
 /** Format tanggal ISO (YYYY-MM-DD) ke 21/12/2026. */
 export function formatTanggal(iso: string | null | undefined): string {
   if (!iso) return "-";

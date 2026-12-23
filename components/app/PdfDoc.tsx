@@ -1,6 +1,6 @@
 "use client";
 
-import { formatLocalDateId, formatLocalTimeId, formatRupiah, formatTanggal, watermarkOf } from "@/lib/format";
+import { formatAngkaRupiah, formatLocalDateId, formatLocalTimeId, formatTanggal, watermarkOf } from "@/lib/format";
 import type { AppRequest, DecisionEntry, Kategori, PdfWatermark } from "@/lib/types";
 
 export type PdfDocData = {
@@ -63,16 +63,19 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
       ) : null}
 
       <div className="doc-hdr">
-        <div className="doc-logo">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-asnet.jpg" alt="ASNET" />
+        <div className="doc-hdr-row1">
+          <div className="doc-logo">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo-asnet.jpg" alt="ASNET" />
+          </div>
+          <div className="doc-hdr-title">PT. USAHA ADI SANGGORO (ASNET)</div>
         </div>
-        <div className="doc-hdr-title">PT. USAHA ADI SANGGORO (ASNET)</div>
-      </div>
-
-      <div className="doc-title">
-        <h1>{judul}</h1>
-        <h2>{data.nomor}</h2>
+        <div className="doc-hdr-row2">
+          <div className="doc-title">
+            <h1>{judul}</h1>
+            <h2>{data.nomor}</h2>
+          </div>
+        </div>
       </div>
 
       <table className="doc-info">
@@ -127,21 +130,33 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
               <td>{it?.jenis ?? ""}</td>
               <td>{it?.deskripsi ?? ""}</td>
               <td className="c">{it ? it.qty : ""}</td>
-              <td className="r">{it ? formatRupiah(it.nominal) : ""}</td>
+              <td className="nom">
+                {it ? (
+                  <span className="doc-nominal">
+                    <span>Rp</span>
+                    <span>{formatAngkaRupiah(it.nominal)}</span>
+                  </span>
+                ) : (
+                  ""
+                )}
+              </td>
               <td style={{ fontSize: "6.4pt", color: "#555" }}>{it?.bukti ?? ""}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={3} style={{ border: 0 }} />
-            <td className="doc-total-lbl" style={{ width: "36.5%", border: "1px solid #333" }}>
+            <td colSpan={3} />
+            <td colSpan={2} className="doc-total-lbl">
               TOTAL PENGAJUAN
             </td>
-            <td colSpan={2} className="doc-total-val" style={{ border: "1px solid #333" }}>
-              {formatRupiah(data.total)}
+            <td className="doc-total-val">
+              <span className="doc-nominal">
+                <span>Rp</span>
+                <span>{formatAngkaRupiah(data.total)}</span>
+              </span>
             </td>
-            <td style={{ border: 0 }} />
+            <td />
           </tr>
         </tfoot>
       </table>

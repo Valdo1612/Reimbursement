@@ -717,11 +717,13 @@
 .doc-print-sheet * { box-sizing: border-box; }
 .doc-print-sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .doc-print-sheet .doc-border { border: 1px solid #333; }
-.doc-print-sheet .doc-hdr { display: flex; border: 1px solid #333; height: 15mm; }
-.doc-print-sheet .doc-logo { width: 16%; background: #050505; display: flex; align-items: center; justify-content: center; border-right: 1px solid #333; }
-.doc-print-sheet .doc-logo img { max-height: 12mm; max-width: 92%; }
-.doc-print-sheet .doc-hdr-title { flex: 1; background: #0f7b26; color: #fff; font-weight: 700; font-size: 13.5pt; display: flex; align-items: center; justify-content: center; }
-.doc-print-sheet .doc-title { text-align: center; padding: 2mm 0 1mm; }
+.doc-print-sheet .doc-hdr { border: 1px solid #333; }
+.doc-print-sheet .doc-hdr-row1 { position: relative; height: 15mm; background: #0f7b26; display: flex; align-items: center; justify-content: center; }
+.doc-print-sheet .doc-logo { position: absolute; left: 0; top: 0; bottom: 0; width: 17%; background: #050505; display: flex; align-items: center; justify-content: center; border-right: 1px solid #333; }
+.doc-print-sheet .doc-logo img { max-height: 11.5mm; max-width: 82%; }
+.doc-print-sheet .doc-hdr-title { width: 100%; text-align: center; padding: 0 19%; color: #fff; font-weight: 700; font-size: 13.5pt; }
+.doc-print-sheet .doc-hdr-row2 { background: #fff; }
+.doc-print-sheet .doc-title { text-align: center; padding: 2.4mm 0 2.2mm; }
 .doc-print-sheet .doc-title h1 { margin: 0; font-size: 11.5pt; font-weight: 700; color: #146a24; letter-spacing: 0.2px; }
 .doc-print-sheet .doc-title h2 { margin: 0.8mm 0 0; font-size: 10.5pt; font-weight: 700; color: #111; }
 .doc-print-sheet .doc-info td { border: 1px solid #333; padding: 1.1mm 1.5mm; font-size: 8pt; height: 4.6mm; }
@@ -730,8 +732,10 @@
 .doc-print-sheet .doc-items td { border: 1px solid #333; padding: 1mm 1.2mm; font-size: 7.6pt; height: 5.2mm; overflow: hidden; }
 .doc-print-sheet .doc-items td.c { text-align: center; }
 .doc-print-sheet .doc-items td.r { text-align: right; }
+.doc-print-sheet .doc-items td.nom { padding-left: 1.4mm; padding-right: 1.4mm; }
+.doc-print-sheet .doc-nominal { display: flex; justify-content: space-between; gap: 0.5mm; width: 100%; white-space: nowrap; }
 .doc-print-sheet .doc-total-lbl { background: #e2efda; font-weight: 700; text-align: center; font-size: 8.6pt; }
-.doc-print-sheet .doc-total-val { font-weight: 700; text-align: center; font-size: 9.5pt; }
+.doc-print-sheet .doc-total-val { font-weight: 700; font-size: 9.5pt; padding: 1mm 1.4mm; }
 .doc-print-sheet .doc-note { font-style: italic; color: #555; font-size: 7.3pt; padding: 1.2mm 1mm; }
 .doc-print-sheet .doc-pers { background: #0f7b26; color: #fff; font-weight: 700; text-align: center; font-size: 8.8pt; padding: 0.9mm 0; letter-spacing: 0.5px; }
 .doc-print-sheet .doc-appr-label { display: flex; font-weight: 700; font-size: 7.8pt; padding: 0.9mm 0 0.6mm; }

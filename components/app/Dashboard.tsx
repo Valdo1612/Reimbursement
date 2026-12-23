@@ -324,7 +324,7 @@ export default function Dashboard() {
                     type="button"
                     onClick={() => setActive(m.key)}
                     aria-current={isActive ? "page" : undefined}
-                    className="flex shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors"
+                    className="flex shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors lg:w-full"
                     style={
                       isActive
                         ? {
@@ -336,13 +336,13 @@ export default function Dashboard() {
                         : { color: "var(--muted)" }
                     }
                   >
-                    <span className="whitespace-nowrap">
+                    <span className="min-w-0 flex-1 whitespace-nowrap lg:whitespace-normal lg:[overflow-wrap:anywhere]">
                       {m.label}
                       {m.soon ? <span className="ml-1 text-[9px] opacity-70">(MENYUSUL)</span> : null}
                     </span>
                     {typeof count === "number" ? (
                       <span
-                        className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        className="shrink-0 self-center rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap"
                         style={{ background: isActive ? "rgba(0,0,0,0.14)" : "var(--card)", color: isActive ? "var(--nav-active-fg)" : "var(--muted)" }}
                       >
                         {count}
