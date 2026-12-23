@@ -18,7 +18,15 @@ function validateBukti(file: File): string | null {
   return null;
 }
 
-function PdfDrawer({ request, onClose }: { request: AppRequest | null; onClose: () => void }) {
+function PdfDrawer({
+  request,
+  onClose,
+  proofDecision,
+}: {
+  request: AppRequest | null;
+  onClose: () => void;
+  proofDecision?: { onResult: (text: string, tone: "ok" | "error") => void };
+}) {
   return (
     <SideDrawer
       open={Boolean(request)}
@@ -33,6 +41,9 @@ function PdfDrawer({ request, onClose }: { request: AppRequest | null; onClose: 
     >
       {request?.pdfFileId ? (
         <div className="space-y-3">
+          {proofDecision && request.kategori === "Budgeting" ? (
+            <ProofDecisionBar request={request} onResult={proofDecision.onResult} />
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <a
               href={`/api/files/${request.pdfFileId}?download=1`}
@@ -285,26 +296,74 @@ export function TransferUploadPanel({
 // ---------------------------------------------------------------------------
 // HRD/Finance — Pending - Bukti bayar Budgeting + CONFIRM PROOF
 // ---------------------------------------------------------------------------
-function ConfirmProofButton({ r, onChanged }: { r: AppRequest; onChanged: () => Promise<void> | void }) {
+/**
+ * Tombol Valid / Not Valid di atas PDF (khusus HRD/Finance, Budgeting).
+ * - Sebelum user upload bukti: tidak ada aksi, hanya lihat PDF.
+ * - Setelah user upload bukti: Valid = Selesai, Not Valid = kembalikan ke user dengan alasan wajib.
+ */
+function ProofDecisionBar({
+  request,
+  onResult,
+}: {
+  request: AppRequest;
+  onResult: (text: string, tone: "ok" | "error") => void;
+}) {
+  const [mode, setMode] = useState<"valid" | "not_valid" | null>(null);
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
 
-  async function confirm() {
+  if (request.status === "pending_proof") {
+    return (
+      <div className="rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-[11px] leading-relaxed text-amber-500">
+        User belum mengupload bukti pembayaran. HRD&amp;GA / Finance hanya dapat melihat file PDF ini sampai bukti
+        diupload.
+      </div>
+    );
+  }
+  if (request.status !== "proof_uploaded") return null;
+
+  async function submitValid() {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch(`/api/requests/${r.id}/confirm-proof`, {
+      const res = await fetch(`/api/requests/${request.id}/confirm-proof`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ at: localIsoNow() }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        setMsg({ text: data.error || "Gagal konfirmasi bukti.", tone: "error" });
+        setMsg({ text: data.error || "Gagal menyimpan Valid.", tone: "error" });
         return;
       }
-      setMsg({ text: "Proof dikonfirmasi. Pengajuan Budgeting Selesai.", tone: "ok" });
-      await onChanged();
+      onResult(`Pengajuan ${request.no} Valid dan Selesai.`, "ok");
+    } catch {
+      setMsg({ text: "Tidak dapat menghubungi server.", tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitNotValid() {
+    if (!reason.trim()) {
+      setMsg({ text: "Alasan Not Valid wajib diisi.", tone: "error" });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/requests/${request.id}/reject-proof`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason.trim(), at: localIsoNow() }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setMsg({ text: data.error || "Gagal menyimpan Not Valid.", tone: "error" });
+        return;
+      }
+      onResult(`Pengajuan ${request.no} Not Valid dan dikembalikan ke user.`, "ok");
     } catch {
       setMsg({ text: "Tidak dapat menghubungi server.", tone: "error" });
     } finally {
@@ -313,10 +372,87 @@ function ConfirmProofButton({ r, onChanged }: { r: AppRequest; onChanged: () => 
   }
 
   return (
-    <div className="space-y-2">
-      <BurstButton variant="green" size="sm" onClick={() => void confirm()} disabled={busy}>
-        {busy ? "Memproses…" : "✔ CONFIRM PROOF"}
-      </BurstButton>
+    <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/5 p-3">
+      <p className="text-[11px] leading-relaxed muted">
+        Periksa PDF di bawah. Klik <b>Valid</b> bila pengajuan Budgeting sudah sesuai dan Selesai. Klik{" "}
+        <b>Not Valid</b> bila ada ketidakcocokan — pengajuan akan dikembalikan ke user yang mengajukan.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <BurstButton
+          variant="green"
+          size="sm"
+          onClick={() => {
+            setMode("valid");
+            setMsg(null);
+          }}
+          disabled={busy}
+        >
+          ✔ Valid
+        </BurstButton>
+        <PressButton
+          size="sm"
+          variant="red"
+          onClick={() => {
+            setMode("not_valid");
+            setMsg(null);
+          }}
+          disabled={busy}
+        >
+          ✕ Not Valid
+        </PressButton>
+      </div>
+
+      {mode === "valid" ? (
+        <div
+          className="mt-3 rounded-xl border p-3"
+          style={{ borderColor: "var(--line)" }}
+        >
+          <p className="text-xs">
+            Yakin <b>Valid</b>? Pengajuan Budgeting <b className="font-mono">{request.no}</b> akan dinyatakan
+            sesuai dan <b>Selesai</b>.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <PressButton size="sm" variant="green" onClick={() => void submitValid()} disabled={busy}>
+              {busy ? "Menyimpan…" : "Ya, Valid"}
+            </PressButton>
+            <PressButton size="sm" variant="ghost" onClick={() => setMode(null)} disabled={busy}>
+              Batal
+            </PressButton>
+          </div>
+        </div>
+      ) : null}
+
+      {mode === "not_valid" ? (
+        <div className="mt-3 rounded-xl border border-red-400/35 p-3">
+          <label htmlFor="proof-not-valid-reason" className="mb-1 block text-[11px] font-semibold text-red-400">
+            Alasan Not Valid <span className="text-red-400">*</span> (wajib diisi)
+          </label>
+          <textarea
+            id="proof-not-valid-reason"
+            className="field2 min-h-[72px]"
+            value={reason}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setMsg(null);
+            }}
+            placeholder="Contoh: Bukti pembayaran tidak sesuai dengan jumlah nominal yang di ajukan"
+          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <PressButton
+              size="sm"
+              variant="red"
+              onClick={() => void submitNotValid()}
+              disabled={busy || !reason.trim()}
+            >
+              {busy ? "Mengirim…" : "Kirim Not Valid"}
+            </PressButton>
+            <PressButton size="sm" variant="ghost" onClick={() => setMode(null)} disabled={busy}>
+              Batal
+            </PressButton>
+          </div>
+        </div>
+      ) : null}
+
       {msg ? <Toast message={msg.text} tone={msg.tone} /> : null}
     </div>
   );
@@ -330,6 +466,7 @@ export function BudgetProofPanel({
   onChanged: () => Promise<void> | void;
 }) {
   const [target, setTarget] = useState<AppRequest | null>(null);
+  const [actionMsg, setActionMsg] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const rows = requests.filter(
     (r) => r.kategori === "Budgeting" && (r.status === "pending_proof" || r.status === "proof_uploaded"),
   );
@@ -361,10 +498,16 @@ export function BudgetProofPanel({
             <span className="text-xs font-normal soft">({rows.length} data)</span>
           </h2>
           <p className="mt-1 text-[11px] soft">
-            Lihat PDF untuk memeriksa bukti pengeluaran dari user. Klik <b>CONFIRM PROOF</b> untuk menyatakan
-            pengajuan Budgeting <b>Selesai</b>.
+            Lihat PDF untuk memeriksa bukti pengeluaran dari user. Bila bukti sudah diupload, tombol <b>Valid</b>{" "}
+            dan <b>Not Valid</b> muncul di atas PDF. <b>Valid</b> = sesuai dan Selesai; <b>Not Valid</b> = kembalikan
+            ke user dengan alasan.
           </p>
         </div>
+        {actionMsg ? (
+          <div className="border-b px-4 py-3 sm:px-5" style={{ borderColor: "var(--line)" }}>
+            <Toast message={actionMsg.text} tone={actionMsg.tone} />
+          </div>
+        ) : null}
         <div className="overflow-x-auto">
           <table className="dash-table min-w-[1000px]">
             <thead>
@@ -422,10 +565,12 @@ export function BudgetProofPanel({
                     </td>
                     <td>
                       {r.status === "proof_uploaded" ? (
-                        <ConfirmProofButton r={r} onChanged={onChanged} />
+                        <span className="text-[11px] soft">
+                          Bukti sudah diupload — buka <b>PDF</b> untuk klik <b>Valid</b> / <b>Not Valid</b>.
+                        </span>
                       ) : (
                         <span className="text-[11px] soft">
-                          Menunggu user mengupload bukti pengeluaran.
+                          Menunggu user mengupload bukti pengeluaran. Hanya dapat melihat PDF.
                         </span>
                       )}
                     </td>
@@ -437,7 +582,17 @@ export function BudgetProofPanel({
         </div>
       </div>
 
-      <PdfDrawer request={target} onClose={() => setTarget(null)} />
+      <PdfDrawer
+        request={target}
+        onClose={() => setTarget(null)}
+        proofDecision={{
+          onResult: (text, tone) => {
+            setActionMsg({ text, tone });
+            setTarget(null);
+            void onChanged();
+          },
+        }}
+      />
     </div>
   );
 }
@@ -655,6 +810,13 @@ function BudgetProofUploadRow({
           ) : null}
         </div>
       </div>
+
+      {r.status === "pending_proof" && r.proofRejectReason ? (
+        <p className="mt-3 rounded-xl border border-red-400/40 bg-red-400/10 px-3 py-2 text-[11px] leading-relaxed text-red-400">
+          <b>Not Valid{r.proofRejectBy ? ` oleh ${r.proofRejectBy}` : ""}.</b> {r.proofRejectReason}. Silakan
+          upload ulang bukti pengeluaran yang sesuai.
+        </p>
+      ) : null}
 
       {needUpload ? (
         <>

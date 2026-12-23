@@ -202,6 +202,9 @@ alter table requests add column if not exists flyer_file_id text;
 alter table requests add column if not exists flyer_nama text;
 alter table requests add column if not exists decision_history jsonb not null default '[]'::jsonb;
 alter table requests add column if not exists submitted_at text;
+alter table requests add column if not exists proof_reject_reason text;
+alter table requests add column if not exists proof_reject_by text;
+alter table requests add column if not exists proof_reject_at text;
 update requests set submitted_at = to_char(created_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD"T"HH24:MI:SS') || '+07:00' where submitted_at is null or submitted_at = '';
 alter table users alter column phone drop not null;
 alter table requests drop constraint if exists requests_status_check;
@@ -211,5 +214,5 @@ alter table requests add constraint requests_status_check check (status in (
 alter table request_events drop constraint if exists request_events_aksi_check;
 alter table request_events add constraint request_events_aksi_check check (aksi in (
   'submit','approve_hrd','reject_hrd','approve_finance','reject_finance',
-  'upload_bukti','cancel_reject','resubmit','superadmin_approve','superadmin_reject','edit','confirm_proof'
+  'upload_bukti','cancel_reject','resubmit','superadmin_approve','superadmin_reject','edit','confirm_proof','reject_proof'
 ));

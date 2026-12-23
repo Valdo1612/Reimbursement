@@ -155,6 +155,9 @@ export type AppRequest = {
   buktiTransferBy: string | null;
   buktiTransferActor: RejectedBy | null;
   buktiTransferActorId: string | null;
+  proofRejectReason: string | null;
+  proofRejectBy: string | null;
+  proofRejectAt: string | null;
   history: DecisionEntry[];
   items: RequestItem[];
   createdAt: string;

@@ -626,11 +626,15 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
         } else {
           // Flayer sudah ada di halaman 2: tempel bukti transfer di area yang sama (overlay, flayer tidak dihapus).
           const b = contentBox();
+          const px = (v: number) => (v * 72) / 96; // 1px CSS = 0.75pt
+          const cardSize = px(80);
+          const padRight = px(16);
+          const innerPad = px(8);
           const overlayBox = {
-            x: b.x + b.w * 0.11,
-            yBottom: b.yBottom + b.h * 0.11,
-            w: b.w * 0.78,
-            h: b.h * 0.78,
+            x: b.x + b.w - padRight - cardSize,
+            yBottom: b.yBottom + (b.h - cardSize) / 2,
+            w: cardSize,
+            h: cardSize,
           };
           page2.drawRectangle({
             x: overlayBox.x,
@@ -641,7 +645,24 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
             borderWidth: 0.6,
             opacity: 0,
           });
-          drawImageFit(page2, tImg, overlayBox);
+          const rad = 6;
+          page2.drawSvgPath(
+            `M ${rad} 0 H ${overlayBox.w - rad} Q ${overlayBox.w} 0 ${overlayBox.w} ${rad} V ${overlayBox.h - rad} Q ${overlayBox.w} ${overlayBox.h} ${overlayBox.w - rad} ${overlayBox.h} H ${rad} Q 0 ${overlayBox.h} 0 ${overlayBox.h - rad} V ${rad} Q 0 0 ${rad} 0 Z`,
+            {
+              x: overlayBox.x,
+              y: overlayBox.yBottom + overlayBox.h,
+              scale: 1,
+              color: rgb(1, 1, 1),
+              borderColor: rgb(0.82, 0.84, 0.88),
+              borderWidth: 0.6,
+            },
+          );
+          drawImageFit(page2, tImg, {
+            x: overlayBox.x + innerPad,
+            yBottom: overlayBox.yBottom + innerPad,
+            w: overlayBox.w - innerPad * 2,
+            h: overlayBox.h - innerPad * 2,
+          });
         }
       } else if (isPdfFile(transferData)) {
         await appendPdfFile(transferData);

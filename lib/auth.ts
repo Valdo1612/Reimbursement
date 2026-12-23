@@ -138,6 +138,9 @@ type RequestRow = {
   bukti_transfer_by: string | null;
   bukti_transfer_actor: RejectedBy | null;
   bukti_transfer_actor_id: string | null;
+  proof_reject_reason: string | null;
+  proof_reject_by: string | null;
+  proof_reject_at: string | null;
   decision_history: unknown;
   created_at: string | Date;
   updated_at: string | Date;
@@ -170,6 +173,7 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
             r.flyer_file_id, r.flyer_nama,
             r.bukti_transfer_file_id, r.bukti_transfer_nama, r.bukti_transfer_at,
             r.bukti_transfer_by, r.bukti_transfer_actor, r.bukti_transfer_actor_id,
+            r.proof_reject_reason, r.proof_reject_by, r.proof_reject_at,
             r.decision_history,
             r.created_at, r.updated_at
      from requests r
@@ -229,6 +233,9 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
     buktiTransferBy: r.bukti_transfer_by,
     buktiTransferActor: r.bukti_transfer_actor,
     buktiTransferActorId: r.bukti_transfer_actor_id,
+    proofRejectReason: r.proof_reject_reason,
+    proofRejectBy: r.proof_reject_by,
+    proofRejectAt: r.proof_reject_at,
     history: Array.isArray(r.decision_history) ? r.decision_history : [],
     items: byReq.get(r.id) ?? [],
     createdAt: new Date(r.created_at).toISOString(),

@@ -883,9 +883,11 @@ export async function uploadBudgetProofByOwner(
           await client.query(`delete from files where id::text = $1`, [items[i].bukti_file_id]);
         }
       }
-      await client.query(`update requests set status = 'proof_uploaded', updated_at = now() where id = $1`, [
-        requestId,
-      ]);
+      await client.query(
+        `update requests set status = 'proof_uploaded', proof_reject_reason = null, proof_reject_by = null,
+                             proof_reject_at = null, updated_at = now() where id = $1`,
+        [requestId],
+      );
       await client.query(
         `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'upload_bukti', $4)`,
         [requestId, actor.id, actor.role, `User mengupload bukti pengeluaran Budgeting (${items.length} baris).`],
@@ -948,6 +950,77 @@ export async function confirmBudgetProof(
     return { ok: true, status: "done", nomor: r.nomor_form };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Gagal mengonfirmasi bukti." };
+  }
+}
+
+/**
+ * Budgeting: HRD/Finance klik Not Valid pada PDF -> pengajuan dikembalikan ke user (pending_proof)
+ * dengan alasan wajib. Bukti yang tidak sesuai dihapus agar user mengupload bukti baru.
+ */
+export async function rejectBudgetProof(
+  requestId: string,
+  actor: AppUser,
+  opts: { reason?: string | null; at?: string | null } = {},
+): Promise<{ ok: true; status: Status; nomor: string } | { ok: false; error: string }> {
+  if (actor.role !== "hrd" && actor.role !== "finance" && actor.role !== "hrd_finance") {
+    return { ok: false, error: "Hanya HRD atau Finance yang dapat menilai bukti." };
+  }
+  const reason = (opts.reason ?? "").trim();
+  if (!reason) return { ok: false, error: "Alasan Not Valid wajib diisi." };
+  const rows = await query<{
+    id: string;
+    owner_username: string;
+    nomor_form: string;
+    kategori: Kategori;
+    status: Status;
+  }>(`select id, owner_username, nomor_form, kategori, status from requests where id = $1`, [requestId]);
+  const r = rows[0];
+  if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
+  if (r.kategori !== "Budgeting") return { ok: false, error: "Not Valid ini khusus pengajuan Budgeting." };
+  if (r.status === "pending_proof") {
+    return { ok: false, error: "User belum mengupload bukti pengeluaran untuk pengajuan ini." };
+  }
+  if (r.status === "done") return { ok: false, error: "Pengajuan ini sudah Selesai." };
+  if (r.status !== "proof_uploaded") {
+    return { ok: false, error: "Not Valid hanya untuk pengajuan Budgeting yang buktinya sudah diupload user." };
+  }
+  const actorLabel = actor.role === "hrd" ? "HRD" : actor.role === "finance" ? "Finance" : "HRD & Finance";
+  const at = resolveLocalAt(opts.at);
+  try {
+    await withTransaction(async (client) => {
+      const old = await client.query<{ bukti_file_id: string | null }>(
+        `select bukti_file_id from request_items where request_id = $1`,
+        [requestId],
+      );
+      const oldFiles = old.rows.map((x) => x.bukti_file_id).filter((x): x is string => Boolean(x));
+      if (oldFiles.length > 0) {
+        await client.query(`delete from files where id::text = any($1::text[])`, [oldFiles]);
+      }
+      await client.query(
+        `update request_items set bukti_file_id = null, bukti_nama = null where request_id = $1`,
+        [requestId],
+      );
+      await client.query(
+        `update requests set status = 'pending_proof', proof_reject_reason = $1, proof_reject_by = $2,
+                             proof_reject_at = $3, updated_at = now() where id = $4`,
+        [reason, actorLabel, at, requestId],
+      );
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'reject_proof', $4)`,
+        [requestId, actor.id, actor.role, `Not Valid oleh ${actor.nama} (${actorLabel}): ${reason}`],
+      );
+    });
+    await regeneratePdf(requestId);
+    await pushStatus({
+      username: r.owner_username,
+      requestId,
+      nomor: r.nomor_form,
+      status: "pending_proof",
+      note: `${r.nomor_form}: Pengajuan dikembalikan (Not Valid) oleh ${actorLabel}: ${reason}`,
+    });
+    return { ok: true, status: "pending_proof", nomor: r.nomor_form };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan alasan Not Valid." };
   }
 }
 
