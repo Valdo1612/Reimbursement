@@ -26,9 +26,10 @@ export default function MotionCard({
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 36, scale: 0.97 }}
+      animate={reduce ? { opacity: 1, y: 0, scale: 1 } : undefined}
       whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
       viewport={{ once: true, margin: "-60px", amount: 0.15 }}
-      transition={{ duration: 0.7, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={reduce ? { duration: 0 } : { duration: 0.7, delay, ease: [0.22, 1, 0.36, 1] }}
       whileHover={reduce ? undefined : { y: -lift, scale: 1.015 }}
       whileTap={reduce ? undefined : { scale: 0.995 }}
       className={`glass card-hover group relative overflow-hidden rounded-3xl ${className}`}
