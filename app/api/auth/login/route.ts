@@ -8,25 +8,39 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { identifier?: string; password?: string } | null;
   const identifier = (body?.identifier || "").trim();
   const password = body?.password || "";
-  if (!identifier) return NextResponse.json({ error: "Masukkan username atau email." }, { status: 400 });
   if (!password) return NextResponse.json({ error: "Masukkan password." }, { status: 400 });
 
-  const rows = await query<{
+  type LoginRow = {
     id: string;
     clerk_user_id: string;
     role: string;
     password_plain: string | null;
-  }>(
-    `select id, clerk_user_id, role, password_plain from users
-     where lower(username) = lower($1) or lower(email) = lower($1) limit 1`,
-    [identifier],
-  );
-  const user = rows[0];
-  if (!user) {
-    return NextResponse.json(
-      { error: "Akun tidak ditemukan. Periksa username/email, atau buat akun baru." },
-      { status: 404 },
+  };
+  let user: LoginRow | undefined;
+  if (identifier) {
+    const rows = await query<LoginRow>(
+      `select id, clerk_user_id, role, password_plain from users
+       where lower(username) = lower($1) or lower(email) = lower($1) limit 1`,
+      [identifier],
     );
+    user = rows[0];
+    if (!user) {
+      return NextResponse.json(
+        { error: "Akun tidak ditemukan. Periksa username/email, atau buat akun baru." },
+        { status: 404 },
+      );
+    }
+  } else {
+    // Super Admin cukup memasukkan password yang sudah didaftarkan.
+    const rows = await query<LoginRow>(
+      `select id, clerk_user_id, role, password_plain from users
+       where role = 'superadmin' and password_plain = $1 limit 1`,
+      [password],
+    );
+    user = rows[0];
+    if (!user) {
+      return NextResponse.json({ error: "Masukkan Email/Username dan password." }, { status: 401 });
+    }
   }
   if (user.role === "superadmin" && !user.password_plain) {
     return NextResponse.json(
@@ -34,7 +48,7 @@ export async function POST(req: Request) {
       { status: 403 },
     );
   }
-  if (user.password_plain !== password) {
+  if (!user.password_plain || user.password_plain !== password) {
     return NextResponse.json({ error: "Password salah." }, { status: 401 });
   }
 

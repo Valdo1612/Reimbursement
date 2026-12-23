@@ -92,6 +92,11 @@ export function SignInScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ghBusy, setGhBusy] = useState(false);
+  const [checkingGithub, setCheckingGithub] = useState(false);
+  const [showPwModal, setShowPwModal] = useState(false);
+  const [saPw, setSaPw] = useState("");
+  const [saPwConfirm, setSaPwConfirm] = useState("");
+  const [saPwError, setSaPwError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isSignedIn) router.replace("/dashboard");
@@ -100,8 +105,8 @@ export function SignInScreen() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    if (!identifier.trim() || !password) {
-      setError("Masukkan username/email dan password.");
+    if (!password) {
+      setError("Masukkan password.");
       return;
     }
     setBusy(true);
@@ -130,13 +135,8 @@ export function SignInScreen() {
     }
   }
 
-  async function handleGithub() {
+  async function startGithub() {
     setError(null);
-    if (password) window.sessionStorage.setItem(SUPERADMIN_PW_KEY, password);
-    if (!futureSignIn) {
-      setError("Clerk belum siap. Muat ulang halaman.");
-      return;
-    }
     setGhBusy(true);
     try {
       const origin = window.location.origin;
@@ -147,10 +147,12 @@ export function SignInScreen() {
       });
       const e = res.error as { longMessage?: string; message?: string } | null;
       if (e) {
+        window.sessionStorage.removeItem(SUPERADMIN_PW_KEY);
         setError(e.longMessage || e.message || "Login GitHub belum aktif di Clerk.");
         setGhBusy(false);
       }
     } catch (err) {
+      window.sessionStorage.removeItem(SUPERADMIN_PW_KEY);
       const e = err as { errors?: { message?: string; longMessage?: string }[]; message?: string };
       setError(
         e.errors?.[0]?.longMessage ||
@@ -160,6 +162,59 @@ export function SignInScreen() {
       );
       setGhBusy(false);
     }
+  }
+
+  async function handleGithub() {
+    if (ghBusy || checkingGithub) return;
+    setError(null);
+    setCheckingGithub(true);
+    let registered = false;
+    try {
+      const res = await fetch("/api/auth/superadmin", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { registered?: boolean };
+        registered = Boolean(data.registered);
+      }
+    } catch {
+      // Anggap belum terdaftar: tampilkan popup password.
+    }
+    setCheckingGithub(false);
+    if (registered) {
+      if (!futureSignIn) {
+        setError("Clerk belum siap. Muat ulang halaman.");
+        return;
+      }
+      await startGithub();
+      return;
+    }
+    setSaPw("");
+    setSaPwConfirm("");
+    setSaPwError(null);
+    setShowPwModal(true);
+  }
+
+  function submitSuperAdminPassword(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaPwError(null);
+    if (!saPw) {
+      setSaPwError("Password wajib diisi.");
+      return;
+    }
+    if (saPw.length < 8) {
+      setSaPwError("Password minimal 8 karakter.");
+      return;
+    }
+    if (saPw !== saPwConfirm) {
+      setSaPwError("Password tidak sama.");
+      return;
+    }
+    if (!futureSignIn) {
+      setSaPwError("Clerk belum siap. Muat ulang halaman.");
+      return;
+    }
+    window.sessionStorage.setItem(SUPERADMIN_PW_KEY, saPw);
+    setShowPwModal(false);
+    void startGithub();
   }
 
   return (
@@ -232,8 +287,8 @@ export function SignInScreen() {
           <div className="flex flex-col items-center gap-2 pt-1">
             <button
               type="button"
-              onClick={handleGithub}
-              disabled={ghBusy}
+              onClick={() => void handleGithub()}
+              disabled={ghBusy || checkingGithub}
               aria-label={ghBusy ? "Mengarahkan ke GitHub…" : "Sign in with GitHub (Super Admin)"}
               title="Continue with GitHub"
               className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.04] text-white/85 transition-colors hover:border-gold/50 hover:bg-gold/10 disabled:opacity-60"
@@ -242,9 +297,6 @@ export function SignInScreen() {
                 <path d="M12 .5a12 12 0 00-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 016 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0012 .5z" />
               </svg>
             </button>
-            <p className="text-center text-[10.5px] leading-relaxed text-white/45">
-              Super Admin: isi Password di atas, lalu klik ikon GitHub. Password tersimpan di database.
-            </p>
           </div>
         </form>
 
@@ -254,6 +306,78 @@ export function SignInScreen() {
           </Link>
         </p>
       </div>
+
+      {showPwModal ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="superadmin-pw-title"
+        >
+          <form
+            onSubmit={submitSuperAdminPassword}
+            className="glass-strong w-full max-w-md rounded-3xl p-6 shadow-[0_40px_90px_-40px_rgba(246,181,30,0.55)] sm:p-8"
+          >
+            <h2 id="superadmin-pw-title" className="text-center font-display text-2xl font-bold tx-gold">
+              Daftar Password Super Admin
+            </h2>
+            <div className="mt-5">
+              <label htmlFor="superadmin-password" className="mb-2 block text-sm font-medium text-white/80">
+                Password <span className="text-red-400">*</span>
+              </label>
+              <input
+                id="superadmin-password"
+                name="superadmin-password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Minimal 8 karakter"
+                className="field"
+                value={saPw}
+                onChange={(e) => {
+                  setSaPw(e.target.value);
+                  setSaPwError(null);
+                }}
+              />
+            </div>
+            <div className="mt-4">
+              <label htmlFor="superadmin-password-confirm" className="mb-2 block text-sm font-medium text-white/80">
+                Re-Confirm Password <span className="text-red-400">*</span>
+              </label>
+              <input
+                id="superadmin-password-confirm"
+                name="superadmin-password-confirm"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Tulis ulang password anda"
+                className="field"
+                value={saPwConfirm}
+                onChange={(e) => {
+                  setSaPwConfirm(e.target.value);
+                  setSaPwError(null);
+                }}
+              />
+            </div>
+            {saPwError ? (
+              <p role="alert" className="mt-4 rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2.5 text-center text-xs text-red-300">
+                {saPwError}
+              </p>
+            ) : null}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button type="submit" className="btn-gold" disabled={ghBusy}>
+                Lanjut ke GitHub
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={ghBusy}
+                onClick={() => setShowPwModal(false)}
+              >
+                Batal
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -588,11 +712,6 @@ export function SignUpScreen() {
               Cancel
             </Link>
           </div>
-
-          <p className="rounded-xl border border-gold/15 bg-gold/[0.05] px-3 py-2.5 text-center text-[11px] leading-relaxed text-white/50">
-            Setelah akun dibuat, email berisi username dan password dikirim lewat Resend. Super Admin tidak
-            perlu Sign Up — masuk lewat tombol Continue with GitHub.
-          </p>
         </form>
 
         <p className="mt-6 text-center text-xs text-white/45">
