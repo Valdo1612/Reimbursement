@@ -5,7 +5,7 @@ import RevealText from "@/components/RevealText";
 const items = [
   {
     title: "Login aman",
-    text: "Autentikasi ditangani Clerk. Password tidak disimpan di database aplikasi.",
+    text: "Password tidak tersimpan di database aplikasi",
   },
   {
     title: "Update langsung",
@@ -13,7 +13,7 @@ const items = [
   },
   {
     title: "Rahasia di server",
-    text: "Kunci API hanya tersimpan di environment server dan tidak pernah dikirim ke browser.",
+    text: "Kunci tersimpan aman di environment server dan tidak pernah dikirim ke browser lainnya",
   },
 ];
 

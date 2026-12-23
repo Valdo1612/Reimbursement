@@ -57,6 +57,10 @@ export default function Footer() {
           </a>
         </div>
       </div>
+
+      <p className="mt-6 text-center text-xs font-medium tracking-wide text-gold-soft/70">
+        Build by -Pane-
+      </p>
     </footer>
   );
 }

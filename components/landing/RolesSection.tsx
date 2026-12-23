@@ -1,23 +1,20 @@
 import MotionCard from "@/components/MotionCard";
 import RevealText from "@/components/RevealText";
 
+const APPROVER_DESC =
+  "Mengajukan dan Meninjau pengajuan, menyetujui atau menolak pengajuan, dan meng-unggah bukti transfer.";
+
 const roles = [
-  {
-    initial: "SA",
-    role: "Super Admin",
-    desc: "Memantau seluruh pengajuan reimburse dan budgeting.",
-    menus: ["Home", "Account", "Request List", "Pending List"],
-  },
   {
     initial: "FN",
     role: "Finance",
-    desc: "Meninjau pengajuan, menyetujui pembayaran, dan mengunggah bukti transfer.",
+    desc: APPROVER_DESC,
     menus: ["Pengajuan", "Approval", "Reject", "Upload Bukti Transfer", "Selesai"],
   },
   {
     initial: "HR",
     role: "HRD",
-    desc: "Membuat pengajuan, menyetujui, atau menolak pengajuan pekerja.",
+    desc: APPROVER_DESC,
     menus: ["Pengajuan", "Approval", "Reject", "Upload Bukti Transfer", "Selesai"],
   },
   {
@@ -48,14 +45,14 @@ export default function RolesSection() {
           </p>
         </div>
 
-        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {roles.map((r, i) => (
-            <MotionCard key={r.role} delay={i * 0.08} className="p-6">
+            <MotionCard key={r.role} delay={i * 0.08} className="p-6 sm:p-7">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-soft to-gold-deep font-display text-sm font-bold text-ink shadow-[0_10px_24px_-10px_rgba(246,181,30,0.8)]">
                 {r.initial}
               </div>
               <h3 className="mt-5 font-display text-lg font-semibold text-gold-soft">{r.role}</h3>
-              <p className="mt-2 min-h-[60px] text-sm leading-relaxed text-white/60">{r.desc}</p>
+              <p className="mt-2 min-h-[84px] text-sm leading-relaxed text-white/60">{r.desc}</p>
               <ul className="mt-4 space-y-2 border-t border-gold/10 pt-4">
                 {r.menus.map((m) => (
                   <li key={m} className="flex items-center gap-2 text-[13px] text-white/70">
