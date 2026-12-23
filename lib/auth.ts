@@ -16,13 +16,14 @@ type UserRow = {
   signature_name: string | null;
   finance_same_as_hrd: boolean | null;
   menu_access: Record<string, boolean> | null;
+  access_request: string | null;
   password_plain: string | null;
 };
 
 const USER_SELECT = `
   select u.id, u.clerk_user_id, u.nama, u.username, u.email, d.name as division, u.role,
          u.phone, u.signature_file_id, u.signature_name, u.finance_same_as_hrd,
-         u.menu_access, u.password_plain
+         u.menu_access, u.access_request, u.password_plain
   from users u
   join divisions d on d.id = u.division_id
 `;
@@ -41,6 +42,7 @@ function mapUser(row: UserRow, includePassword = false): AppUser {
     signatureName: row.signature_name,
     financeSameAsHRD: row.finance_same_as_hrd,
     access: row.menu_access ?? {},
+    accessRequest: row.access_request ?? null,
     ...(includePassword ? { password: row.password_plain } : {}),
   };
 }

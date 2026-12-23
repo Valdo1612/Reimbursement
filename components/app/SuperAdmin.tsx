@@ -16,7 +16,6 @@ import {
   ApproveFlipButton,
   Avatar,
   ConfirmDialog,
-  GlassSelect,
   HiddenMoney,
   HoldButton,
   PressButton,
@@ -37,6 +36,7 @@ export type AccountRow = {
   signatureName: string | null;
   financeSameAsHRD: boolean | null;
   access: Record<string, boolean>;
+  accessRequest: string | null;
 };
 
 type OwnerGroup = {
@@ -172,7 +172,7 @@ function AccountPanel({
   const [message, setMessage] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [newDivision, setNewDivision] = useState("");
-  const [accessId, setAccessId] = useState("");
+  const [patchBusyId, setPatchBusyId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const n = qNama.trim().toLowerCase();
@@ -182,7 +182,7 @@ function AccountPanel({
     );
   }, [users, qNama, qUser]);
 
-  const accessUser = users.find((u) => u.id === accessId) ?? null;
+  const nonAdminUsers = users.filter((u) => u.role !== "superadmin");
 
   async function resend(user: AccountRow) {
     setBusyId(user.id);
@@ -249,23 +249,30 @@ function AccountPanel({
 
   async function patchUser(id: string, body: Record<string, unknown>) {
     setMessage(null);
-    const res = await fetch(`/api/users/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = (await res.json()) as { ok?: boolean; error?: string };
-    if (!res.ok) {
-      setMessage({ text: data.error || "Gagal mengubah akses.", tone: "error" });
-      return;
+    setPatchBusyId(id);
+    try {
+      const res = await fetch(`/api/users/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setMessage({ text: data.error || "Gagal mengubah akses.", tone: "error" });
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setMessage({ text: "Tidak dapat menghubungi server.", tone: "error" });
+    } finally {
+      setPatchBusyId(null);
     }
-    await onRefresh();
   }
 
   return (
     <>
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <div className="panel p-4 sm:p-5">
+      <div className="panel mt-5 flex flex-col gap-3 p-4 sm:p-5">
+        <div>
           <h3 className="font-display text-sm font-bold">Kelola Divisi / Departement</h3>
           <p className="mt-0.5 text-[11px] soft">
             Tambah atau hapus pilihan divisi untuk form Sign Up. Divisi inti (HRD dan Finance) tidak dapat dihapus.
@@ -309,76 +316,136 @@ function AccountPanel({
             </PressButton>
           </div>
         </div>
-
-        <div className="panel p-4 sm:p-5">
-          <h3 className="font-display text-sm font-bold">Kontrol Akses / Menu User</h3>
-          <p className="mt-0.5 text-[11px] soft">
-            Pilih user, lalu klik peran atau menu untuk mengaktifkan / menonaktifkan. Perubahan langsung dipakai.
-          </p>
-          <div className="mt-3">
-            <GlassSelect
-              ariaLabel="Pilih user untuk diatur aksesnya"
-              placeholder="— Pilih user —"
-              value={accessId}
-              onChange={(v) => setAccessId(v)}
-              options={users
-                .filter((u) => u.role !== "superadmin")
-                .map((u) => ({
-                  value: u.id,
-                  label: `${u.nama} (@${u.username}) — ${roleLabel[u.role]}`,
-                }))}
-            />
-          </div>
-          {accessUser ? (
-            <div className="mt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs muted">Peran:</span>
-                <div className="w-[190px] max-w-full">
-                  <GlassSelect
-                    compact
-                    ariaLabel="Peran user"
-                    value={accessUser.role}
-                    onChange={(v) => void patchUser(accessUser.id, { role: v, access: {} })}
-                    options={ROLES.filter((r) => r !== "superadmin").map((r) => ({
-                      value: r,
-                      label: roleLabel[r],
-                    }))}
-                  />
-                </div>
-                {accessUser.division === FINANCE_DIVISION ? (
-                  <span className="chip chip-gold">
-                    Finance: {accessUser.financeSameAsHRD ? "Ya" : "Tidak"}
-                  </span>
-                ) : null}
-                <span className="chip">Tanda tangan: {accessUser.signatureName ? "ada" : "tidak ada"}</span>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {MENUS_BY_ROLE[accessUser.role].map((m) => {
-                  const allowed = accessUser.access[m.key] !== false;
-                  return (
-                    <button
-                      key={m.key}
-                      type="button"
-                      aria-pressed={allowed}
-                      onClick={() =>
-                        void patchUser(accessUser.id, {
-                          access: { ...accessUser.access, [m.key]: !allowed },
-                        })
-                      }
-                      className={`chip cursor-pointer ${allowed ? "chip-gold" : ""}`}
-                    >
-                      {allowed ? "✓ " : "○ "}
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-        </div>
       </div>
 
       {message ? <Toast message={message.text} tone={message.tone} /> : null}
+
+      <div className="panel-solid mt-4 overflow-hidden">
+        <div className="border-b px-5 py-4" style={{ borderColor: "var(--line)" }}>
+          <h3 className="font-display text-base font-bold">Kontrol Akses &amp; Fitur User</h3>
+          <p className="mt-0.5 text-[11px] soft">
+            Klik dashboard atau fitur langsung pada kartu user. Tombol berwarna emas = aktif. Perubahan langsung
+            dipakai user saat dashboard dimuat ulang.
+          </p>
+        </div>
+        <div className="grid gap-3 p-4 lg:grid-cols-2">
+          {nonAdminUsers.length === 0 ? (
+            <p className="px-1 py-6 text-sm soft lg:col-span-2">Belum ada user yang dapat diatur.</p>
+          ) : (
+            nonAdminUsers.map((u) => (
+              <div
+                key={u.id}
+                className="rounded-2xl border p-4"
+                style={{
+                  borderColor: u.accessRequest ? "var(--gold)" : "var(--line)",
+                  background: "var(--card)",
+                }}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Avatar nama={u.nama} size={9} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{u.nama}</p>
+                    <p className="truncate text-[11px] soft">@{u.username}</p>
+                  </div>
+                  <span className="chip">{u.division}</span>
+                  <span className={`chip ${u.role === "pekerja" ? "" : "chip-gold"}`}>{roleLabel[u.role]}</span>
+                </div>
+
+                {u.division === FINANCE_DIVISION ? (
+                  <p className="mt-2 text-[11px] soft">
+                    Finance sama seperti HRD:{" "}
+                    <b className={u.financeSameAsHRD ? "tx-gold" : ""}>
+                      {u.financeSameAsHRD ? "Ya (dashboard Finance)" : "Tidak (dashboard Pekerja)"}
+                    </b>
+                  </p>
+                ) : null}
+
+                {u.accessRequest ? (
+                  <div className="mt-3 rounded-xl border border-gold/30 bg-gold/[0.08] p-3">
+                    <p className="text-[10px] font-semibold tracking-wider uppercase tx-gold">
+                      Permintaan Fitur
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed">{u.accessRequest}</p>
+                    <PressButton
+                      size="sm"
+                      variant="blue"
+                      disabled={patchBusyId === u.id}
+                      onClick={() => void patchUser(u.id, { clearAccessRequest: true })}
+                      className="mt-2"
+                    >
+                      ✓ Tandai Selesai
+                    </PressButton>
+                  </div>
+                ) : null}
+
+                <p className="mt-3 text-[11px] font-semibold tracking-wider uppercase soft">Tampilan Dashboard</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {ROLES.filter((r) => r !== "superadmin").map((r) => {
+                    const activeRole = u.role === r;
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={activeRole}
+                        disabled={patchBusyId === u.id}
+                        onClick={() => {
+                          if (activeRole) return;
+                          void patchUser(u.id, {
+                            role: r,
+                            access: {},
+                            ...(u.division === FINANCE_DIVISION ? { financeSameAsHRD: r !== "pekerja" } : {}),
+                          });
+                        }}
+                        className={`chip cursor-pointer ${activeRole ? "chip-gold" : ""}`}
+                      >
+                        {activeRole ? "● " : "○ "}
+                        {roleLabel[r]}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="mt-3 text-[11px] font-semibold tracking-wider uppercase soft">Fitur / Menu</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {MENUS_BY_ROLE[u.role].map((m) => {
+                    const allowed = u.access[m.key] !== false;
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        aria-pressed={allowed}
+                        disabled={patchBusyId === u.id}
+                        onClick={() =>
+                          void patchUser(u.id, {
+                            access: { ...u.access, [m.key]: !allowed },
+                          })
+                        }
+                        className={`chip cursor-pointer ${allowed ? "chip-gold" : ""}`}
+                      >
+                        {allowed ? "✓ " : "○ "}
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <PressButton
+                    size="sm"
+                    variant="ghost"
+                    disabled={patchBusyId === u.id}
+                    onClick={() => void patchUser(u.id, { access: {} })}
+                  >
+                    ✓ Aktifkan Semua Fitur
+                  </PressButton>
+                  <span className="text-[10.5px] soft">
+                    Tanda tangan: {u.signatureName ? "ada" : "tidak ada"}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
 
       <div className="panel-solid mt-4 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--line)" }}>

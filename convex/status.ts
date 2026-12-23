@@ -29,6 +29,19 @@ export const push = mutation({
   },
 });
 
+/** Hapus feed realtime milik sebuah pengajuan (dipakai saat data pengajuan dihapus). */
+export const removeByRequest = mutation({
+  args: { requestId: v.string() },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("statusFeed")
+      .withIndex("by_request", (q) => q.eq("requestId", args.requestId))
+      .collect();
+    for (const row of rows) await ctx.db.delete(row._id);
+    return rows.length;
+  },
+});
+
 /** Daftar status terbaru. username kosong = semua (untuk HRD/Finance/Super Admin). */
 export const list = query({
   args: { username: v.optional(v.string()) },

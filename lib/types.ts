@@ -54,7 +54,7 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
   ],
 };
 
-export const HRD_DIVISION = "Human Resource [HRD]";
+export const HRD_DIVISION = "Human Resource [HRD & GA ]";
 export const FINANCE_DIVISION = "Finance";
 
 export const DEFAULT_DIVISIONS: string[] = [
@@ -112,6 +112,7 @@ export type AppUser = {
   signatureName: string | null;
   financeSameAsHRD: boolean | null;
   access: Record<string, boolean>;
+  accessRequest: string | null;
   password?: string | null;
 };
 

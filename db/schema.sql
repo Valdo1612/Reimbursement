@@ -19,8 +19,13 @@ create table if not exists divisions (
   created_at timestamptz not null default now()
 );
 
+-- Migrasi nama divisi HRD lama ke nama baru (aman untuk database yang sudah berjalan).
+update divisions set name = 'Human Resource [HRD & GA ]'
+where name = 'Human Resource [HRD]'
+  and not exists (select 1 from divisions where name = 'Human Resource [HRD & GA ]');
+
 insert into divisions (name, is_core, sort_order) values
-  ('Human Resource [HRD]', true, 1),
+  ('Human Resource [HRD & GA ]', true, 1),
   ('Legal', false, 2),
   ('Finance', true, 3),
   ('Teknisi', false, 4),

@@ -54,7 +54,7 @@ export async function POST(req: Request) {
   }
   if (sigRequired && !sigFile) {
     return NextResponse.json(
-      { error: "Tanda tangan wajib diunggah untuk Divisi Human Resource [HRD] atau Finance." },
+      { error: `Tanda tangan wajib diunggah untuk Divisi ${HRD_DIVISION} atau Finance.` },
       { status: 400 },
     );
   }

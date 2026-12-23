@@ -8,6 +8,7 @@ import { useSignIn as useSignInFuture } from "@clerk/nextjs";
 import { useSignIn } from "@clerk/nextjs/legacy";
 import {
   FINANCE_DIVISION,
+  HRD_DIVISION,
   needsSignature,
   type AppUser,
 } from "@/lib/types";
@@ -334,7 +335,7 @@ export function SignUpScreen() {
     else if (!/^\S+@\S+\.\S+$/.test(em)) errs.email = "Format email tidak valid.";
     if (!division) errs.division = "Pilih Divisi/Departement.";
     if (sigRequired && !sigFile) {
-      errs.signature = "Tanda tangan wajib diunggah untuk Divisi Human Resource [HRD] atau Finance.";
+      errs.signature = `Tanda tangan wajib diunggah untuk Divisi ${HRD_DIVISION} atau Finance.`;
     }
     if (!password) errs.password = "Password wajib diisi.";
     else if (password.length < 8) errs.password = "Password minimal 8 karakter.";
@@ -508,7 +509,7 @@ export function SignUpScreen() {
                 onChange={handleSignature}
               />
               <p className="mt-1.5 text-[11px] leading-relaxed text-white/45">
-                Wajib untuk Divisi Human Resource [HRD] dan Finance. Format gambar (PNG/JPG).
+                Wajib untuk Divisi {HRD_DIVISION} dan Finance. Format gambar (PNG/JPG).
               </p>
               {sigPreview ? (
                 <img
@@ -602,10 +603,10 @@ export function SignUpScreen() {
           <div className="glass-strong w-full max-w-xl rounded-3xl p-6 text-center shadow-[0_40px_90px_-40px_rgba(246,181,30,0.55)] sm:p-8">
             <p
               id="finance-question"
-              className="font-display text-2xl leading-snug font-bold text-gold-soft sm:text-3xl"
+              className="font-display text-2xl leading-snug font-extrabold text-gold-soft sm:text-3xl"
             >
-              Apakah anda seorang Finance yang sama dengan HRD dalam mengurus atau mengembalikan keuangan
-              User ?
+              Apakah anda seorang Finance yang sama seperti dengan HRD dalam melakukan Approval dan meng-upload
+              file transfer Pekerja yang melakukan pengajuan ?
             </p>
             <div className="mt-7 grid grid-cols-2 gap-3">
               <button

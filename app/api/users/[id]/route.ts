@@ -16,7 +16,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   const { id } = await ctx.params;
   const body = (await req.json().catch(() => null)) as
-    | { role?: string; access?: Record<string, boolean>; clearAccessRequest?: boolean }
+    | {
+        role?: string;
+        access?: Record<string, boolean>;
+        clearAccessRequest?: boolean;
+        financeSameAsHRD?: boolean;
+      }
     | null;
   if (!body) return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
 
@@ -36,6 +41,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
     for (const [k, v] of Object.entries(body.access)) clean[String(k)] = Boolean(v);
     await query(`update users set menu_access = $1::jsonb, updated_at = now() where id = $2`, [
       JSON.stringify(clean),
+      id,
+    ]);
+  }
+  if (typeof body.financeSameAsHRD === "boolean") {
+    await query(`update users set finance_same_as_hrd = $1, updated_at = now() where id = $2`, [
+      body.financeSameAsHRD,
       id,
     ]);
   }

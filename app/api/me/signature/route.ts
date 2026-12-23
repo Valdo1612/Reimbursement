@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { getCurrentUser } from "@/lib/auth";
 import { withTransaction } from "@/lib/db";
+import { FINANCE_DIVISION, HRD_DIVISION } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-const SIG_DIVISIONS = new Set(["Human Resource [HRD]", "Finance"]);
+const SIG_DIVISIONS = new Set([HRD_DIVISION, FINANCE_DIVISION]);
 
 /** Upload / ganti tanda tangan untuk HRD & Finance (dikonversi ke PNG agar bisa ditempel ke PDF). */
 export async function POST(req: Request) {
@@ -17,7 +18,10 @@ export async function POST(req: Request) {
     user.role === "finance" ||
     user.role === "hrd_finance";
   if (!allowed) {
-    return NextResponse.json({ error: "Tanda tangan hanya untuk Divisi HRD dan Finance." }, { status: 403 });
+    return NextResponse.json(
+      { error: `Tanda tangan hanya untuk Divisi ${HRD_DIVISION} dan Finance.` },
+      { status: 403 },
+    );
   }
 
   let fd: FormData;
