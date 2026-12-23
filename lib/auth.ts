@@ -1,7 +1,7 @@
 import "server-only";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { query, withTransaction } from "./db";
-import type { AppUser, Kategori, RejectedBy, RequestItem, AppRequest, Role, Status } from "./types";
+import type { AppUser, Kategori, RejectedBy, RequestItem, RequestItemProof, AppRequest, Role, Status } from "./types";
 
 type UserRow = {
   id: string;
@@ -127,6 +127,7 @@ type RequestRow = {
   submitted_at: string | null;
   tanggal_pengeluaran: string | null;
   total_nominal: string | number;
+  total_awal: string | number | null;
   status: Status;
   rejected_by: RejectedBy | null;
   pdf_file_id: string | null;
@@ -158,6 +159,15 @@ type ItemRow = {
   nominal: string | number;
   bukti_file_id: string | null;
   bukti_nama: string | null;
+  bukti_alasan: string | null;
+  reimburse_nomor: string | null;
+};
+
+type ItemProofRow = {
+  id: string;
+  item_id: string;
+  file_id: string;
+  nama: string;
 };
 
 export async function listRequests(opts: { ownerId?: string }): Promise<AppRequest[]> {
@@ -169,7 +179,7 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
             to_char(r.tanggal_pengajuan, 'YYYY-MM-DD') as tanggal_pengajuan,
             r.submitted_at,
             to_char(r.tanggal_pengeluaran, 'YYYY-MM-DD') as tanggal_pengeluaran,
-            r.total_nominal, r.status, r.rejected_by, r.pdf_file_id,
+            r.total_nominal, r.total_awal, r.status, r.rejected_by, r.pdf_file_id,
             r.flyer_file_id, r.flyer_nama,
             r.bukti_transfer_file_id, r.bukti_transfer_nama, r.bukti_transfer_at,
             r.bukti_transfer_by, r.bukti_transfer_actor, r.bukti_transfer_actor_id,
@@ -186,13 +196,32 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
   const ids = rows.map((r) => r.id);
   const items = await query<ItemRow>(
     `select id, request_id, urutan, to_char(tanggal, 'YYYY-MM-DD') as tanggal, jenis, deskripsi,
-            qty, harga_satuan, nominal, bukti_file_id, bukti_nama
+            qty, harga_satuan, nominal, bukti_file_id, bukti_nama, bukti_alasan, reimburse_nomor
      from request_items where request_id = any($1::uuid[]) order by urutan asc`,
     [ids],
   );
+  const itemIds = items.map((it) => it.id);
+  const proofRows =
+    itemIds.length > 0
+      ? await query<ItemProofRow>(
+          `select id, item_id, file_id, nama from request_item_bukti
+           where item_id = any($1::uuid[]) order by urutan asc, created_at asc`,
+          [itemIds],
+        )
+      : [];
+  const proofsByItem = new Map<string, RequestItemProof[]>();
+  for (const p of proofRows) {
+    const list = proofsByItem.get(p.item_id) ?? [];
+    list.push({ id: p.id, fileId: p.file_id, nama: p.nama });
+    proofsByItem.set(p.item_id, list);
+  }
   const byReq = new Map<string, RequestItem[]>();
   for (const it of items) {
     const list = byReq.get(it.request_id) ?? [];
+    const proofs = [...(proofsByItem.get(it.id) ?? [])];
+    if (proofs.length === 0 && it.bukti_file_id) {
+      proofs.push({ id: `legacy:${it.bukti_file_id}`, fileId: it.bukti_file_id, nama: it.bukti_nama || "Bukti" });
+    }
     list.push({
       id: it.id,
       urutan: it.urutan,
@@ -204,6 +233,9 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
       nominal: Number(it.nominal),
       buktiFileId: it.bukti_file_id,
       buktiNama: it.bukti_nama,
+      buktiFiles: proofs,
+      buktiAlasan: it.bukti_alasan,
+      reimburseNomor: it.reimburse_nomor,
     });
     byReq.set(it.request_id, list);
   }
@@ -222,6 +254,7 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
     submittedAt: r.submitted_at,
     tanggalPengeluaran: r.tanggal_pengeluaran,
     nominal: Number(r.total_nominal),
+    totalAwal: Number(r.total_awal ?? r.total_nominal),
     status: r.status,
     rejectedBy: r.rejected_by,
     pdfFileId: r.pdf_file_id,

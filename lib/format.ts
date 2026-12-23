@@ -188,7 +188,13 @@ export function progressSteps(
 ): ProgressStep[] {
   const order =
     r.kategori === "Budgeting"
-      ? ["Pengajuan", "Approve Budgeting", "Pending Proof Required", "Confirm Proof", "Selesai"]
+      ? [
+          "Pengajuan",
+          "Pengajuan Budgeting",
+          "Pending - Bukti Pengeluaran Budgeting",
+          "Proof Confirmed",
+          "Selesai",
+        ]
       : ["Pengajuan", "Approval HRD", "Approval Finance", "Bukti Transfer", "Selesai"];
   let current = 0;
   let error = false;

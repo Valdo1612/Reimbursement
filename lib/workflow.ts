@@ -100,6 +100,7 @@ export async function regeneratePdf(requestId: string): Promise<void> {
   if (!r) return;
 
   const items = await query<{
+    id: string;
     urutan: number;
     tanggal: string;
     jenis: string;
@@ -108,11 +109,27 @@ export async function regeneratePdf(requestId: string): Promise<void> {
     nominal: string | number;
     bukti_nama: string | null;
     bukti_file_id: string | null;
+    bukti_alasan: string | null;
+    reimburse_nomor: string | null;
   }>(
-    `select urutan, to_char(tanggal, 'YYYY-MM-DD') as tanggal, jenis, deskripsi, qty, nominal, bukti_nama, bukti_file_id
+    `select id, urutan, to_char(tanggal, 'YYYY-MM-DD') as tanggal, jenis, deskripsi, qty, nominal, bukti_nama, bukti_file_id,
+            bukti_alasan, reimburse_nomor
      from request_items where request_id = $1 order by urutan asc`,
     [requestId],
   );
+
+  const proofRows = await query<{ item_id: string; file_id: string; nama: string }>(
+    `select b.item_id, b.file_id, b.nama from request_item_bukti b
+     join request_items i on i.id = b.item_id
+     where i.request_id = $1 order by b.urutan asc, b.created_at asc`,
+    [requestId],
+  );
+  const proofsByItem = new Map<string, { fileId: string; nama: string }[]>();
+  for (const p of proofRows) {
+    const list = proofsByItem.get(p.item_id) ?? [];
+    list.push({ fileId: p.file_id, nama: p.nama });
+    proofsByItem.set(p.item_id, list);
+  }
 
   const history: DecisionEntry[] = Array.isArray(r.decision_history) ? r.decision_history : [];
   const actorIds = Array.from(
@@ -141,6 +158,7 @@ export async function regeneratePdf(requestId: string): Promise<void> {
         r.bukti_transfer_file_id,
         r.flyer_file_id,
         ...items.map((it) => it.bukti_file_id),
+        ...proofRows.map((p) => p.file_id),
       ].filter((x): x is string => Boolean(x)),
     ),
   );
@@ -192,6 +210,9 @@ export async function regeneratePdf(requestId: string): Promise<void> {
       nominal: Number(it.nominal),
       bukti: it.bukti_nama || (r.kategori === "Reimburse" ? "-" : ""),
       buktiFileId: it.bukti_file_id,
+      proofFiles: proofsByItem.get(it.id) ?? [],
+      alasan: it.bukti_alasan,
+      reimburseNomor: it.reimburse_nomor,
     })),
     total: Number(r.total_nominal),
     history,
@@ -252,8 +273,8 @@ export async function createRequest(
       }
       const req = await client.query<{ id: string }>(
         `insert into requests (nomor_form, kategori, owner_id, owner_username, nama, divisi, nik, keperluan,
-                               tanggal_pengajuan, submitted_at, tanggal_pengeluaran, total_nominal, status, flyer_file_id, flyer_nama)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11::date, $12, 'pending_hrd', $13, $14)
+                               tanggal_pengajuan, submitted_at, tanggal_pengeluaran, total_nominal, total_awal, status, flyer_file_id, flyer_nama)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11::date, $12, $12, 'pending_hrd', $13, $14)
          returning id`,
         [
           nomor,
@@ -387,7 +408,7 @@ export async function updateRequestByOwner(
       }
       await client.query(
         `update requests set keperluan = $1, nik = $2, tanggal_pengeluaran = $3::date, total_nominal = $4,
-                             status = $5, rejected_by = $6, decision_history = $7::jsonb,
+                             total_awal = $4, status = $5, rejected_by = $6, decision_history = $7::jsonb,
                              flyer_file_id = $8, flyer_nama = $9, updated_at = now(),
                              submitted_at = coalesce($11, submitted_at)
          where id = $10`,
@@ -593,7 +614,7 @@ export async function applyAction(
         }
         newStatus = "pending_proof";
         transfer = { file: opts.bukti, actorLabel: "Finance" };
-        note = "Disetujui Finance - bukti transfer diunggah, menunggu bukti pengeluaran user (Pending Proof Required).";
+        note = "Disetujui Finance - bukti transfer diunggah, menunggu bukti pengeluaran user (Pending - Bukti Pengeluaran Budgeting).";
       } else {
         newStatus = "approved_finance";
         note = "Disetujui Finance - menunggu Upload Bukti Transfer.";
@@ -635,7 +656,7 @@ export async function applyAction(
         newStatus = "pending_proof";
         transfer = { file: opts.bukti, actorLabel: "Finance" };
         note =
-          "Disetujui HRD & Finance - bukti transfer diunggah, menunggu bukti pengeluaran user (Pending Proof Required).";
+          "Disetujui HRD & Finance - bukti transfer diunggah, menunggu bukti pengeluaran user (Pending - Bukti Pengeluaran Budgeting).";
       } else {
         newStatus = hrdStage ? "pending_finance" : "approved_finance";
         note = hrdStage
@@ -677,7 +698,7 @@ export async function applyAction(
           return {
             ok: false,
             error:
-              "Approve Budgeting tahap Finance harus lewat menu Approval HRD/Finance agar Bukti Transfer ikut diunggah.",
+              "Pengajuan Budgeting tahap Finance harus lewat menu Approval HRD/Finance agar Bukti Transfer ikut diunggah.",
           };
         }
         newStatus = "pending_proof";
@@ -899,7 +920,7 @@ export async function uploadBudgetProofByOwner(
       requestId,
       nomor: r.nomor_form,
       status: "proof_uploaded",
-      note: `${r.nomor_form}: Bukti pengeluaran diunggah - menunggu CONFIRM PROOF.`,
+      note: `${r.nomor_form}: Bukti pengeluaran diunggah - menunggu Proof Confirmed.`,
     });
     return { ok: true, status: "proof_uploaded", nomor: r.nomor_form };
   } catch (err) {
@@ -907,7 +928,424 @@ export async function uploadBudgetProofByOwner(
   }
 }
 
-/** Budgeting: HRD/Finance klik CONFIRM PROOF -> Selesai (done). */
+// ---------------------------------------------------------------------------
+// Budgeting: kelola bukti pengeluaran per baris (banyak file / alasan), tambah baris,
+// Submit, dan Reimburse Form.
+// ---------------------------------------------------------------------------
+async function budgetProofContext(
+  requestId: string,
+  actor: AppUser,
+  opts: { allowUploaded?: boolean } = {},
+): Promise<
+  | {
+      ok: true;
+      id: string;
+      owner_username: string;
+      nomor_form: string;
+      total_nominal: number;
+      total_awal: number;
+    }
+  | { ok: false; error: string }
+> {
+  const rows = await query<{
+    id: string;
+    owner_id: string;
+    owner_username: string;
+    nomor_form: string;
+    kategori: Kategori;
+    status: Status;
+    total_nominal: string | number;
+    total_awal: string | number | null;
+  }>(
+    `select id, owner_id, owner_username, nomor_form, kategori, status, total_nominal, total_awal from requests where id = $1`,
+    [requestId],
+  );
+  const r = rows[0];
+  if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
+  if (r.owner_id !== actor.id) return { ok: false, error: "Hanya pemilik pengajuan yang dapat mengubah bukti pengeluaran." };
+  if (r.kategori !== "Budgeting") return { ok: false, error: "Menu ini khusus pengajuan Budgeting." };
+  const allowed = opts.allowUploaded ? ["pending_proof", "proof_uploaded"] : ["pending_proof"];
+  if (!allowed.includes(r.status)) {
+    return { ok: false, error: "Pengajuan ini tidak sedang dalam proses upload bukti pengeluaran." };
+  }
+  return {
+    ok: true,
+    id: r.id,
+    owner_username: r.owner_username,
+    nomor_form: r.nomor_form,
+    total_nominal: Number(r.total_nominal),
+    total_awal: Number(r.total_awal ?? r.total_nominal),
+  };
+}
+
+/** Tambah 1 atau lebih file bukti pada satu baris Rencana Pengeluaran. */
+export async function uploadBudgetProofFiles(
+  requestId: string,
+  actor: AppUser,
+  itemId: string,
+  files: UploadedFile[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await budgetProofContext(requestId, actor);
+  if (!ctx.ok) return ctx;
+  if (files.length === 0) return { ok: false, error: "Pilih minimal 1 file bukti." };
+  const itemRows = await query<{ id: string }>(
+    `select id from request_items where id = $1 and request_id = $2`,
+    [itemId, requestId],
+  );
+  if (!itemRows[0]) return { ok: false, error: "Baris pengeluaran tidak ditemukan." };
+  try {
+    await withTransaction(async (client) => {
+      const order = await client.query<{ n: string | null }>(
+        `select max(urutan)::text as n from request_item_bukti where item_id = $1`,
+        [itemId],
+      );
+      let urutan = Number(order.rows[0]?.n ?? 0);
+      for (const f of files) {
+        const fileId = await storeFile(client, actor.id, f);
+        urutan += 1;
+        await client.query(
+          `insert into request_item_bukti (item_id, file_id, nama, urutan) values ($1, $2, $3, $4)`,
+          [itemId, fileId, f.name, urutan],
+        );
+      }
+      await client.query(
+        `update request_items set bukti_alasan = null, bukti_nama = coalesce(bukti_nama, $1) where id = $2`,
+        [files[0].name, itemId],
+      );
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'upload_bukti', $4)`,
+        [requestId, actor.id, actor.role, `User mengupload ${files.length} bukti pengeluaran pada baris ${itemId}.`],
+      );
+    });
+    await regeneratePdf(requestId);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan bukti pengeluaran." };
+  }
+}
+
+/** Hapus satu file bukti pada baris (file di database juga dihapus bersih). */
+export async function deleteBudgetProofFile(
+  requestId: string,
+  actor: AppUser,
+  itemId: string,
+  proofId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await budgetProofContext(requestId, actor);
+  if (!ctx.ok) return ctx;
+  const itemRows = await query<{ id: string; bukti_file_id: string | null }>(
+    `select id, bukti_file_id from request_items where id = $1 and request_id = $2`,
+    [itemId, requestId],
+  );
+  const item = itemRows[0];
+  if (!item) return { ok: false, error: "Baris pengeluaran tidak ditemukan." };
+  try {
+    await withTransaction(async (client) => {
+      let fileId: string | null = null;
+      if (proofId.startsWith("legacy:")) {
+        fileId = proofId.slice("legacy:".length);
+        await client.query(
+          `update request_items set bukti_file_id = null, bukti_nama = null where id = $1 and bukti_file_id = $2`,
+          [itemId, fileId],
+        );
+      } else {
+        const p = await client.query<{ file_id: string }>(
+          `delete from request_item_bukti where id = $1 and item_id = $2 returning file_id`,
+          [proofId, itemId],
+        );
+        fileId = p.rows[0]?.file_id ?? null;
+      }
+      if (fileId) {
+        await client.query(`delete from files where id::text = $1`, [fileId]);
+      }
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'edit', $4)`,
+        [requestId, actor.id, actor.role, `User menghapus 1 file bukti pengeluaran pada baris ${itemId}.`],
+      );
+    });
+    await regeneratePdf(requestId);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menghapus bukti pengeluaran." };
+  }
+}
+
+/** Isi alasan bila baris tidak memiliki bukti pengeluaran. */
+export async function setBudgetProofAlasan(
+  requestId: string,
+  actor: AppUser,
+  itemId: string,
+  alasan: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await budgetProofContext(requestId, actor);
+  if (!ctx.ok) return ctx;
+  const clean = alasan.trim();
+  if (clean.length > 500) return { ok: false, error: "Alasan maksimal 500 karakter." };
+  const itemRows = await query<{ id: string }>(
+    `select id from request_items where id = $1 and request_id = $2`,
+    [itemId, requestId],
+  );
+  if (!itemRows[0]) return { ok: false, error: "Baris pengeluaran tidak ditemukan." };
+  try {
+    await withTransaction(async (client) => {
+      await client.query(`update request_items set bukti_alasan = $1 where id = $2`, [clean || null, itemId]);
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'edit', $4)`,
+        [requestId, actor.id, actor.role, clean ? `Alasan tanpa bukti: ${clean}` : "Alasan tanpa bukti dihapus."],
+      );
+    });
+    await regeneratePdf(requestId);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan alasan." };
+  }
+}
+
+/** Tambah baris Rencana Pengeluaran baru (Jenis, Deskripsi, Qty, Nominal). */
+export async function addBudgetProofItem(
+  requestId: string,
+  actor: AppUser,
+  input: { tanggal?: string | null; jenis: string; deskripsi: string; qty: number; satuan: number },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await budgetProofContext(requestId, actor);
+  if (!ctx.ok) return ctx;
+  const jenis = (input.jenis || "").trim();
+  const deskripsi = (input.deskripsi || "").trim();
+  const qty = Math.round(Number(input.qty));
+  const satuan = Math.round(Number(input.satuan));
+  const tanggal = /^\d{4}-\d{2}-\d{2}$/.test(String(input.tanggal || "")) ? String(input.tanggal) : todayWib();
+  if (!jenis) return { ok: false, error: "Jenis Pengeluaran wajib diisi." };
+  if (!deskripsi) return { ok: false, error: "Deskripsi wajib diisi." };
+  if (!Number.isFinite(qty) || qty < 1) return { ok: false, error: "Qty minimal 1." };
+  if (!Number.isFinite(satuan) || satuan < 1) return { ok: false, error: "Nominal harus lebih dari 0." };
+  const count = await query<{ n: string }>(
+    `select count(*)::text as n from request_items where request_id = $1`,
+    [requestId],
+  );
+  if (Number(count[0]?.n ?? 0) >= 10) return { ok: false, error: "Maksimal 10 baris pengeluaran sesuai Form Master." };
+  const nominal = qty * satuan;
+  try {
+    await withTransaction(async (client) => {
+      const maxRow = await client.query<{ m: string | null }>(
+        `select max(urutan)::text as m from request_items where request_id = $1`,
+        [requestId],
+      );
+      const urutan = Number(maxRow.rows[0]?.m ?? 0) + 1;
+      await client.query(
+        `insert into request_items (request_id, urutan, tanggal, jenis, deskripsi, qty, harga_satuan, nominal)
+         values ($1, $2, $3::date, $4, $5, $6, $7, $8)`,
+        [requestId, urutan, tanggal, jenis, deskripsi, qty, satuan, nominal],
+      );
+      await client.query(
+        `update requests set total_nominal = (select coalesce(sum(nominal), 0) from request_items where request_id = $1),
+                             updated_at = now() where id = $1`,
+        [requestId],
+      );
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'edit', $4)`,
+        [requestId, actor.id, actor.role, `User menambah baris pengeluaran: ${jenis} - ${deskripsi} (${nominal}).`],
+      );
+    });
+    await regeneratePdf(requestId);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menambah baris pengeluaran." };
+  }
+}
+
+/**
+ * User klik Submit di View PDF: seluruh baris wajib punya bukti atau alasan.
+ * Status menjadi proof_uploaded (menunggu Valid / Not Valid dari HRD/Finance).
+ */
+export async function submitBudgetProofByOwner(
+  requestId: string,
+  actor: AppUser,
+): Promise<{ ok: true; status: Status; nomor: string } | { ok: false; error: string }> {
+  const ctx = await budgetProofContext(requestId, actor);
+  if (!ctx.ok) return ctx;
+  const items = await query<{
+    urutan: number;
+    bukti_file_id: string | null;
+    bukti_alasan: string | null;
+    proofs: string;
+  }>(
+    `select i.urutan, i.bukti_file_id, i.bukti_alasan,
+            (select count(*)::text from request_item_bukti b where b.item_id = i.id) as proofs
+     from request_items i where i.request_id = $1 order by i.urutan asc`,
+    [requestId],
+  );
+  if (items.length === 0) return { ok: false, error: "Tidak ada baris rencana pengeluaran." };
+  for (let i = 0; i < items.length; i++) {
+    const hasProof = Boolean(items[i].bukti_file_id) || Number(items[i].proofs) > 0;
+    const hasReason = Boolean(items[i].bukti_alasan?.trim());
+    if (!hasProof && !hasReason) {
+      return { ok: false, error: `Baris ${i + 1}: upload bukti pengeluaran atau tulis alasan tanpa bukti.` };
+    }
+  }
+  try {
+    await withTransaction(async (client) => {
+      await client.query(
+        `update requests set status = 'proof_uploaded', proof_reject_reason = null, proof_reject_by = null,
+                             proof_reject_at = null, updated_at = now() where id = $1`,
+        [requestId],
+      );
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'upload_bukti', $4)`,
+        [requestId, actor.id, actor.role, `User Submit bukti pengeluaran (${items.length} baris).`],
+      );
+    });
+    await regeneratePdf(requestId);
+    await pushStatus({
+      username: ctx.owner_username,
+      requestId,
+      nomor: ctx.nomor_form,
+      status: "proof_uploaded",
+      note: `${ctx.nomor_form}: Bukti pengeluaran di-Submit - menunggu Proof Confirmed.`,
+    });
+    return { ok: true, status: "proof_uploaded", nomor: ctx.nomor_form };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal Submit bukti pengeluaran." };
+  }
+}
+
+/**
+ * Reimburse Form: bila total pengajuan sekarang lebih besar dari total pengajuan sebelumnya,
+ * user memilih baris untuk di-Reimburse. Dibuat form Reimburse baru, Pengajuan Budgeting selesai.
+ */
+export async function reimburseBudgetProofRows(
+  requestId: string,
+  actor: AppUser,
+  itemIds: string[],
+): Promise<{ ok: true; nomor: string; reimburseId: string } | { ok: false; error: string }> {
+  const ctx = await budgetProofContext(requestId, actor, { allowUploaded: true });
+  if (!ctx.ok) return ctx;
+  if (ctx.total_nominal <= ctx.total_awal) {
+    return { ok: false, error: "Total Pengajuan tidak lebih besar dari Total Pengajuan sebelumnya." };
+  }
+  const wanted = Array.from(new Set(itemIds.filter(Boolean)));
+  if (wanted.length === 0) return { ok: false, error: "Pilih minimal 1 baris untuk di-Reimburse." };
+  const rows = await query<{
+    id: string;
+    urutan: number;
+    tanggal: string;
+    jenis: string;
+    deskripsi: string;
+    qty: number;
+    harga_satuan: string | number;
+    nominal: string | number;
+    bukti_file_id: string | null;
+    bukti_nama: string | null;
+    reimburse_nomor: string | null;
+  }>(
+    `select id, urutan, to_char(tanggal, 'YYYY-MM-DD') as tanggal, jenis, deskripsi, qty,
+            harga_satuan, nominal, bukti_file_id, bukti_nama, reimburse_nomor
+     from request_items where request_id = $1 and id = any($2::uuid[]) order by urutan asc`,
+    [requestId, wanted],
+  );
+  if (rows.length === 0) return { ok: false, error: "Baris yang dipilih tidak ditemukan." };
+  if (rows.some((it) => it.reimburse_nomor)) return { ok: false, error: "Baris yang dipilih sudah diproses Reimburse." };
+  const src = await query<{
+    owner_id: string;
+    owner_username: string;
+    nama: string;
+    divisi: string;
+    nik: string | null;
+    keperluan: string;
+  }>(
+    `select owner_id, owner_username, nama, divisi, nik, keperluan from requests where id = $1`,
+    [requestId],
+  );
+  const owner = src[0];
+  if (!owner) return { ok: false, error: "Pengajuan tidak ditemukan." };
+  const today = todayWib();
+  const total = rows.reduce((sum, it) => sum + Number(it.nominal), 0);
+  try {
+    const created = await withTransaction(async (client) => {
+      const counter = await client.query<{ n: number }>(`select next_request_number('Reimburse', $1::date) as n`, [today]);
+      const nomor = formatNomor(Number(counter.rows[0].n), "Reimburse", today);
+      const ins = await client.query<{ id: string }>(
+        `insert into requests (nomor_form, kategori, owner_id, owner_username, nama, divisi, nik, keperluan,
+                               tanggal_pengajuan, submitted_at, total_nominal, total_awal, status)
+         values ($1, 'Reimburse', $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $10, 'pending_hrd')
+         returning id`,
+        [
+          nomor,
+          owner.owner_id,
+          owner.owner_username,
+          owner.nama,
+          owner.divisi,
+          owner.nik,
+          owner.keperluan,
+          today,
+          serverLocalNowWib(),
+          total,
+        ],
+      );
+      const reimburseId = ins.rows[0].id;
+      const proofRows = await client.query<{ item_id: string; file_id: string; nama: string }>(
+        `select item_id, file_id, nama from request_item_bukti where item_id = any($1::uuid[]) order by urutan asc`,
+        [wanted],
+      );
+      const firstProof = new Map<string, { fileId: string; nama: string }>();
+      for (const p of proofRows.rows) {
+        if (!firstProof.has(p.item_id)) firstProof.set(p.item_id, { fileId: p.file_id, nama: p.nama });
+      }
+      let urutan = 0;
+      for (const it of rows) {
+        urutan += 1;
+        const proof = firstProof.get(it.id) ?? (it.bukti_file_id ? { fileId: it.bukti_file_id, nama: it.bukti_nama || "Bukti" } : null);
+        await client.query(
+          `insert into request_items (request_id, urutan, tanggal, jenis, deskripsi, qty, harga_satuan, nominal, bukti_file_id, bukti_nama)
+           values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            reimburseId,
+            urutan,
+            it.tanggal,
+            it.jenis,
+            it.deskripsi,
+            it.qty,
+            Number(it.harga_satuan),
+            Number(it.nominal),
+            proof?.fileId ?? null,
+            proof?.nama ?? null,
+          ],
+        );
+      }
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'submit', $4)`,
+        [reimburseId, actor.id, actor.role, `Reimburse dari Pengajuan Budgeting ${ctx.nomor_form}`],
+      );
+      await client.query(`update request_items set reimburse_nomor = $1 where id = any($2::uuid[])`, [nomor, wanted]);
+      await client.query(`update requests set status = 'done', updated_at = now() where id = $1`, [requestId]);
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'edit', $4)`,
+        [requestId, actor.id, actor.role, `Proses Reimbuse ${nomor} - Pengajuan Budgeting selesai.`],
+      );
+      return { nomor, reimburseId };
+    });
+    await regeneratePdf(requestId);
+    await regeneratePdf(created.reimburseId);
+    await pushStatus({
+      username: ctx.owner_username,
+      requestId,
+      nomor: ctx.nomor_form,
+      status: "done",
+      note: `${ctx.nomor_form}: Proses Reimbuse ${created.nomor} - selesai.`,
+    });
+    await pushStatus({
+      username: ctx.owner_username,
+      requestId: created.reimburseId,
+      nomor: created.nomor,
+      status: "pending_hrd",
+      note: `Reimburse baru ${created.nomor} menunggu approval HRD.`,
+    });
+    return { ok: true, nomor: created.nomor, reimburseId: created.reimburseId };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal membuat Reimburse Form." };
+  }
+}
+
+/** Budgeting: HRD/Finance klik Valid (Proof Confirmed) -> Selesai (done). */
 export async function confirmBudgetProof(
   requestId: string,
   actor: AppUser,
@@ -925,7 +1363,7 @@ export async function confirmBudgetProof(
   }>(`select id, owner_username, nomor_form, kategori, status from requests where id = $1`, [requestId]);
   const r = rows[0];
   if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
-  if (r.kategori !== "Budgeting") return { ok: false, error: "CONFIRM PROOF khusus pengajuan Budgeting." };
+  if (r.kategori !== "Budgeting") return { ok: false, error: "Proof Confirmed khusus pengajuan Budgeting." };
   if (r.status === "done") return { ok: false, error: "Pengajuan ini sudah Selesai." };
   if (r.status !== "proof_uploaded") {
     return { ok: false, error: "User belum mengupload bukti pengeluaran untuk pengajuan ini." };
@@ -936,7 +1374,7 @@ export async function confirmBudgetProof(
       await client.query(`update requests set status = 'done', updated_at = now() where id = $1`, [requestId]);
       await client.query(
         `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'confirm_proof', $4)`,
-        [requestId, actor.id, actor.role, `Proof dikonfirmasi oleh ${actor.nama} pada ${at} - Selesai.`],
+        [requestId, actor.id, actor.role, `Proof Confirmed oleh ${actor.nama} pada ${at} - Selesai.`],
       );
     });
     await regeneratePdf(requestId);
@@ -945,7 +1383,7 @@ export async function confirmBudgetProof(
       requestId,
       nomor: r.nomor_form,
       status: "done",
-      note: `${r.nomor_form}: Proof dikonfirmasi - Selesai.`,
+      note: `${r.nomor_form}: Proof Confirmed - Selesai.`,
     });
     return { ok: true, status: "done", nomor: r.nomor_form };
   } catch (err) {
@@ -993,9 +1431,20 @@ export async function rejectBudgetProof(
         [requestId],
       );
       const oldFiles = old.rows.map((x) => x.bukti_file_id).filter((x): x is string => Boolean(x));
-      if (oldFiles.length > 0) {
-        await client.query(`delete from files where id::text = any($1::text[])`, [oldFiles]);
+      const extra = await client.query<{ file_id: string }>(
+        `select b.file_id from request_item_bukti b
+         join request_items i on i.id = b.item_id
+         where i.request_id = $1`,
+        [requestId],
+      );
+      const allOld = Array.from(new Set([...oldFiles, ...extra.rows.map((x) => x.file_id)]));
+      if (allOld.length > 0) {
+        await client.query(`delete from files where id::text = any($1::text[])`, [allOld]);
       }
+      await client.query(
+        `delete from request_item_bukti where item_id in (select id from request_items where request_id = $1)`,
+        [requestId],
+      );
       await client.query(
         `update request_items set bukti_file_id = null, bukti_nama = null where request_id = $1`,
         [requestId],

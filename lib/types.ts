@@ -15,36 +15,40 @@ export type MenuDef = { key: string; label: string; soon?: boolean };
 
 export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
   pekerja: [
+    { key: "home", label: "Home" },
     { key: "pengajuan", label: "Pengajuan" },
     { key: "diterima", label: "Pengajuan di Terima" },
-    { key: "approve_budgeting", label: "Approve Budgeting" },
-    { key: "pending_proof", label: "Pending Proof Required" },
+    { key: "approve_budgeting", label: "Pengajuan Budgeting" },
+    { key: "pending_proof", label: "Pending - Bukti Pengeluaran Budgeting" },
     { key: "selesai", label: "Pengajuan Selesai" },
     { key: "ditolak", label: "Pengajuan di Tolak" },
   ],
   hrd: [
+    { key: "home", label: "Home" },
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
     { key: "upload", label: "Upload Bukti Transfer" },
     { key: "pending_proof", label: "Pending - Bukti bayar Budgeting" },
-    { key: "selesai", label: "Selesai" },
+    { key: "selesai", label: "Bukti Transfer Terkirim" },
   ],
   finance: [
+    { key: "home", label: "Home" },
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
     { key: "upload", label: "Upload Bukti Transfer" },
     { key: "pending_proof", label: "Pending - Bukti bayar Budgeting" },
-    { key: "selesai", label: "Selesai" },
+    { key: "selesai", label: "Bukti Transfer Terkirim" },
   ],
   hrd_finance: [
+    { key: "home", label: "Home" },
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
     { key: "upload", label: "Upload Bukti Transfer" },
     { key: "pending_proof", label: "Pending - Bukti bayar Budgeting" },
-    { key: "selesai", label: "Selesai" },
+    { key: "selesai", label: "Bukti Transfer Terkirim" },
   ],
   superadmin: [
     { key: "home", label: "Home" },
@@ -116,6 +120,12 @@ export type AppUser = {
   password?: string | null;
 };
 
+export type RequestItemProof = {
+  id: string;
+  fileId: string;
+  nama: string;
+};
+
 export type RequestItem = {
   id: string;
   urutan: number;
@@ -127,6 +137,9 @@ export type RequestItem = {
   nominal: number;
   buktiFileId: string | null;
   buktiNama: string | null;
+  buktiFiles: RequestItemProof[];
+  buktiAlasan: string | null;
+  reimburseNomor: string | null;
 };
 
 export type AppRequest = {
@@ -144,6 +157,7 @@ export type AppRequest = {
   submittedAt: string | null;
   tanggalPengeluaran: string | null;
   nominal: number;
+  totalAwal: number;
   status: Status;
   rejectedBy: RejectedBy | null;
   pdfFileId: string | null;
@@ -175,13 +189,13 @@ export function statusLabel(r: Pick<AppRequest, "status" | "rejectedBy" | "kateg
         ? "Disetujui Finance — menunggu Upload Bukti Transfer"
         : "Disetujui — siap dibayar";
     case "pending_proof":
-      return "Approve Budgeting — Pending Proof Required";
+      return "Pengajuan Budgeting — Pending - Bukti Pengeluaran Budgeting";
     case "proof_uploaded":
-      return "Bukti terunggah — menunggu CONFIRM PROOF";
+      return "Bukti terunggah — menunggu Proof Confirmed";
     case "done":
       return r.kategori === "Budgeting"
         ? "Proof dikonfirmasi — Selesai"
-        : "Bukti transfer terunggah — Selesai";
+        : "Bukti Transfer Terkirim";
     case "rejected":
       return r.rejectedBy ? `Ditolak ${r.rejectedBy}` : "Ditolak";
   }

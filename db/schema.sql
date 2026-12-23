@@ -205,6 +205,19 @@ alter table requests add column if not exists submitted_at text;
 alter table requests add column if not exists proof_reject_reason text;
 alter table requests add column if not exists proof_reject_by text;
 alter table requests add column if not exists proof_reject_at text;
+alter table requests add column if not exists total_awal bigint;
+update requests set total_awal = total_nominal where total_awal is null;
+alter table request_items add column if not exists bukti_alasan text;
+alter table request_items add column if not exists reimburse_nomor text;
+create table if not exists request_item_bukti (
+  id uuid primary key default gen_random_uuid(),
+  item_id uuid not null references request_items(id) on delete cascade,
+  file_id text not null,
+  nama text not null,
+  urutan int not null default 1,
+  created_at timestamptz not null default now()
+);
+create index if not exists request_item_bukti_item_idx on request_item_bukti(item_id);
 update requests set submitted_at = to_char(created_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD"T"HH24:MI:SS') || '+07:00' where submitted_at is null or submitted_at = '';
 alter table users alter column phone drop not null;
 alter table requests drop constraint if exists requests_status_check;

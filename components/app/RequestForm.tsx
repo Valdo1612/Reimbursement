@@ -743,7 +743,7 @@ export default function RequestForm({
                       <label className={labelCls2}>Bukti</label>
                       <p className="rounded-xl border px-3 py-2 text-[11px] leading-relaxed muted" style={{ borderColor: "var(--line)" }}>
                         Bukti tidak diisi saat pengajuan Budgeting. Bukti diupload user setelah
-                        HRD/Finance melakukan Approval (menu Pending Proof Required).
+                        HRD/Finance melakukan Approval (menu Pending - Bukti Pengeluaran Budgeting).
                       </p>
                     </div>
                   )}

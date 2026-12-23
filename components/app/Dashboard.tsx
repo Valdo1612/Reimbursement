@@ -22,6 +22,7 @@ import RequestForm from "./RequestForm";
 import ApprovalPanel from "./ApprovalPanel";
 import { BudgetProofPanel, DonePanel, TransferUploadPanel, WorkerBudgetPanel } from "./WorkPanels";
 import SuperAdmin, { type AccountRow } from "./SuperAdmin";
+import HomePanel from "./HomePanel";
 import InstallAppButton from "./InstallAppButton";
 import { Avatar, PressButton, ProgressIndicators, ThemeToggle, Toast } from "./Ui";
 
@@ -376,19 +377,10 @@ export default function Dashboard() {
 
           <div className="mt-auto hidden pt-5 lg:block">
             <div className="rounded-2xl border p-3" style={{ borderColor: "var(--line)" }}>
-              <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-soft to-gold-deep font-display text-[10px] font-bold text-ink">
-                  {initials}
-                </span>
-                <span className="min-w-0 leading-tight">
-                  <span className="block truncate text-xs font-semibold">{me.nama}</span>
-                  <span className="block text-[10px] tracking-wider uppercase tx-gold">{roleLabel[me.role]}</span>
-                </span>
-              </div>
               <button
                 type="button"
                 onClick={() => setActive("profile")}
-                className="btn3d ghost sm mt-3 w-full justify-center"
+                className="btn3d ghost sm w-full justify-center"
                 aria-current={activeKey === "profile" ? "page" : undefined}
               >
                 👤 Profile
@@ -413,7 +405,7 @@ export default function Dashboard() {
               <span className="hidden lg:inline-flex">
                 <ThemeToggle />
               </span>
-              <span className="chip chip-gold uppercase">{roleLabel[me.role]}</span>
+              <span className="chip chip-gold">{me.division}</span>
               <button
                 type="button"
                 onClick={() => setActive("profile")}
@@ -455,6 +447,8 @@ export default function Dashboard() {
             )
           ) : activeKey === "profile" ? (
             <ProfilePanel user={me} onSaved={refresh} />
+          ) : activeKey === "home" ? (
+            <HomePanel user={me} requests={me.role === "pekerja" ? mine : requests} />
           ) : (role === "hrd" || role === "finance" || role === "hrd_finance") &&
             (activeKey === "approval" || activeKey === "reject") ? (
             <ApprovalPanel role={role} menuKey={activeKey} requests={requests} onChanged={refresh} />

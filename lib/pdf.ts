@@ -27,6 +27,9 @@ export type PdfItem = {
   nominal: number;
   bukti: string;
   buktiFileId?: string | null;
+  proofFiles?: { fileId: string; nama: string }[];
+  alasan?: string | null;
+  reimburseNomor?: string | null;
 };
 
 export type PdfFileData = {
@@ -765,15 +768,6 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
     return valueT + valueH + 5;
   }
 
-  function appendProofImagePage(it: PdfItem, rowNo: number, img: PDFImage, fileName: string): number {
-    const p = newLandscapePage();
-    const paint = painterFor(p);
-    const detailT = drawProofDetailHeader(paint, it, rowNo, fileName);
-    const box = { x: M, yBottom: M, w: W, h: PAGE_H - M * 2 - detailT };
-    drawImageFit(p, img, box);
-    return pdf.getPages().indexOf(p) + 1;
-  }
-
   async function appendProofPdfPages(
     it: PdfItem,
     rowNo: number,
@@ -810,25 +804,93 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
     }
   }
 
+  // Satu baris bisa punya beberapa file bukti. Semua gambar baris tersebut dicetak
+  // pada satu halaman yang sama (grid 1-4 gambar per halaman).
+  function appendProofImageGroup(
+    it: PdfItem,
+    rowNo: number,
+    imgs: { img: PDFImage; name: string }[],
+    part: number,
+    totalParts: number,
+  ): number {
+    const p = newLandscapePage();
+    const paint = painterFor(p);
+    const label = imgs.map((x) => x.name).join(", ");
+    const detailT = drawProofDetailHeader(
+      paint,
+      it,
+      rowNo,
+      totalParts > 1 ? `${label} (${part}/${totalParts})` : label,
+    );
+    const box = { x: M, yBottom: M, w: W, h: PAGE_H - M * 2 - detailT };
+    if (imgs.length === 1) {
+      drawImageFit(p, imgs[0].img, box);
+    } else {
+      const cols = 2;
+      const rows = Math.ceil(imgs.length / cols);
+      const gap = 8;
+      const cellW = (box.w - gap * (cols - 1)) / cols;
+      const cellH = (box.h - gap * (rows - 1)) / rows;
+      imgs.forEach((f, idx) => {
+        const c = idx % cols;
+        const rw = Math.floor(idx / cols);
+        drawImageFit(p, f.img, {
+          x: box.x + c * (cellW + gap),
+          yBottom: box.yBottom + (rows - 1 - rw) * (cellH + gap),
+          w: cellW,
+          h: cellH,
+        });
+      });
+    }
+    return pdf.getPages().indexOf(p) + 1;
+  }
+
   for (let i = 0; i < input.items.length; i++) {
     const it = input.items[i];
-    if (!it.buktiFileId) continue;
-    const f = files[it.buktiFileId];
-    if (!f) continue;
-    const img = await embedAnyImage(f);
-    if (img) {
-      buktiPages[i] = appendProofImagePage(it, i + 1, img, f.name);
-    } else if (isPdfFile(f)) {
-      const res = await appendProofPdfPages(it, i + 1, f);
-      buktiPages[i] = res.first;
+    const proofList: { fileId: string; nama: string }[] =
+      it.proofFiles && it.proofFiles.length > 0
+        ? it.proofFiles
+        : it.buktiFileId
+          ? [{ fileId: it.buktiFileId, nama: it.bukti || "Bukti" }]
+          : [];
+    if (proofList.length === 0) continue;
+    const images: { img: PDFImage; name: string }[] = [];
+    const pdfFiles: PdfFileData[] = [];
+    for (const pf of proofList) {
+      const f = files[pf.fileId];
+      if (!f) continue;
+      const img = await embedAnyImage(f);
+      if (img) images.push({ img, name: f.name });
+      else if (isPdfFile(f)) pdfFiles.push(f);
     }
+    let firstPage: number | null = null;
+    if (images.length > 0) {
+      const perPage = images.length <= 1 ? 1 : 4;
+      const parts = Math.ceil(images.length / perPage);
+      for (let part = 0; part < parts; part++) {
+        const chunk = images.slice(part * perPage, (part + 1) * perPage);
+        const pageNo = appendProofImageGroup(it, i + 1, chunk, part + 1, parts);
+        if (!firstPage) firstPage = pageNo;
+      }
+    }
+    for (const f of pdfFiles) {
+      const res = await appendProofPdfPages(it, i + 1, f);
+      if (!firstPage) firstPage = res.first;
+    }
+    buktiPages[i] = firstPage;
   }
 
   // Tulis kolom Bukti di halaman 1 setelah nomor halaman lampiran diketahui.
   for (const cell of buktiCells) {
     const it = input.items[cell.idx];
     const pageNo = buktiPages[cell.idx];
-    const buktiText = pageNo ? `Lihat bukti pada Halaman ${pageNo}` : it.bukti || "";
+    const buktiText = it.reimburseNomor
+      ? `Proses Reimbuse ${it.reimburseNomor}`
+      : pageNo
+        ? `Lihat bukti pada Halaman ${pageNo}`
+        : it.alasan
+          ? `Tanpa bukti: ${it.alasan}`
+          : it.bukti || "";
     const buktiLines = wrap(font, buktiText, 6.8, cols[6] - 6, 2);
     if (buktiLines.length === 1) {
       text(buktiLines[0], cell.x + 3, cell.t + itemRowH / 2 - 3, { size: 6.8, color: GRAY });
