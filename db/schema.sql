@@ -109,6 +109,7 @@ create table if not exists requests (
   nik text,                              -- a4 (tidak wajib)
   keperluan text not null,               -- a3
   tanggal_pengajuan date not null default current_date, -- a5
+  submitted_at text,                     -- waktu lokal perangkat saat Submit (ISO 8601 + offset)
   tanggal_pengeluaran date,              -- a6
   total_nominal bigint not null default 0 check (total_nominal >= 0), -- c1
   status text not null default 'pending_hrd'
@@ -200,6 +201,8 @@ alter table requests add column if not exists bukti_transfer_actor_id uuid;
 alter table requests add column if not exists flyer_file_id text;
 alter table requests add column if not exists flyer_nama text;
 alter table requests add column if not exists decision_history jsonb not null default '[]'::jsonb;
+alter table requests add column if not exists submitted_at text;
+update requests set submitted_at = to_char(created_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD"T"HH24:MI:SS') || '+07:00' where submitted_at is null or submitted_at = '';
 alter table users alter column phone drop not null;
 alter table requests drop constraint if exists requests_status_check;
 alter table requests add constraint requests_status_check check (status in (

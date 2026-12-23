@@ -16,6 +16,7 @@ import {
   formatLocalTimeId,
   formatNomor,
   formatTanggal,
+  isValidLocalIso,
 } from "./format";
 
 export type PdfItem = {
@@ -51,6 +52,7 @@ export type PdfInput = {
   keperluan: string;
   nik?: string | null;
   tanggalPengajuan: string;
+  submittedAt?: string | null;
   tanggalPengeluaran?: string | null;
   items: PdfItem[];
   total: number;
@@ -376,32 +378,42 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
 
   const apprT = persT + persH + 4;
   const leftW = W * 0.34;
-  const spvX = W * 0.36;
-  const spvW = W * 0.17;
-  const hrdX = W * 0.55;
-  const hrdW = W * 0.18;
-  const finX = W * 0.75;
-  const finW = W * 0.25;
+  // Dua kotak kanan (Mengetahui): lebar & tinggi sama, jarak konsisten, rata kanan ke batas garis hijau.
+  const rightW = W * 0.52;
+  const rightX = W - rightW;
+  const rightGap = 12;
+  const boxW = (rightW - rightGap) / 2;
+  const hrdX = rightX;
+  const hrdW = boxW;
+  const finX = rightX + boxW + rightGap;
+  const finW = boxW;
   const boxT = apprT + 14;
   const boxH = Math.max(90, H - boxT - 4);
 
   text("Diajukan Karyawan", 0, apprT + 4, { size: 8.5, font: bold, align: "center", width: leftW });
-  text("Mengetahui", spvX, apprT + 4, { size: 8.5, font: bold, align: "center", width: W - spvX });
+  text("Mengetahui", rightX, apprT + 4, { size: 8.5, font: bold, align: "center", width: rightW });
 
   // Left box: pengaju
+  const submittedLocal =
+    input.submittedAt && isValidLocalIso(input.submittedAt) ? input.submittedAt : null;
   rect(0, boxT, leftW, boxH, { border: true });
   text(fit(bold, input.nama, 9, leftW - 10), 0, boxT + 14, { size: 9, font: bold, align: "center", width: leftW });
   text(fit(bold, input.divisi, 8.5, leftW - 10), 0, boxT + 29, { size: 8.5, font: bold, align: "center", width: leftW });
-  text(formatTanggal(input.tanggalPengajuan), 0, boxT + 44, { size: 8.5, align: "center", width: leftW });
+  const submittedDateLabel = submittedLocal
+    ? formatLocalDateId(submittedLocal)
+    : formatTanggal(input.tanggalPengajuan);
+  text(submittedDateLabel, 0, boxT + 44, { size: 8.5, align: "center", width: leftW });
+  if (submittedLocal) {
+    text(formatLocalTimeId(submittedLocal), 0, boxT + 57, { size: 8.5, align: "center", width: leftW });
+  }
 
   function approvalBox(x: number, w: number, label: string) {
     rect(x, boxT, w, boxH, { border: true });
     rect(x, boxT, w, 12, { fill: LIGHT_GREEN, border: true });
     text(label, x, boxT + 6 - 2.6, { size: 7, font: bold, color: GRAY, align: "center", width: w });
   }
-  approvalBox(spvX, spvW, "SPV/HEAD");
-  approvalBox(hrdX, hrdW, "HRD");
-  approvalBox(finX, finW, "FINANCE");
+  approvalBox(hrdX, hrdW, "HRD&GA / Finance");
+  approvalBox(finX, finW, "Finance / HRD&GA");
 
   type ColEntry = {
     kind: "approve" | "reject" | "resubmit" | "transfer";

@@ -739,8 +739,11 @@
 .doc-print-sheet .doc-note { font-style: italic; color: #555; font-size: 7.3pt; padding: 1.2mm 1mm; }
 .doc-print-sheet .doc-pers { background: #0f7b26; color: #fff; font-weight: 700; text-align: center; font-size: 8.8pt; padding: 0.9mm 0; letter-spacing: 0.5px; }
 .doc-print-sheet .doc-appr-label { display: flex; font-weight: 700; font-size: 7.8pt; padding: 0.9mm 0 0.6mm; }
-.doc-print-sheet .doc-appr { display: flex; gap: 1.6%; }
-.doc-print-sheet .doc-appr .box { border: 1px solid #333; min-height: 30mm; padding: 1.5mm; font-size: 7.4pt; text-align: center; }
+.doc-print-sheet .doc-appr-right-label { width: 52%; margin-left: auto; text-align: center; }
+.doc-print-sheet .doc-appr { display: flex; }
+.doc-print-sheet .doc-appr-right { width: 52%; margin-left: auto; display: flex; gap: 1.6%; align-items: stretch; }
+.doc-print-sheet .doc-appr-right .box { flex: 1 1 0; min-width: 0; }
+.doc-print-sheet .doc-appr .box { border: 1px solid #333; min-height: 30mm; padding: 1.5mm; font-size: 7.4pt; text-align: center; box-sizing: border-box; }
 .doc-print-sheet .doc-appr .box .box-title { background: #e2efda; margin: -1.5mm -1.5mm 1.2mm; padding: 0.6mm 0; font-weight: 700; font-size: 6.8pt; color: #444; border-bottom: 1px solid #333; }
 .doc-print-sheet .doc-appr .box .sig { max-height: 9mm; max-width: 90%; display: block; margin: 0.5mm auto; }
 .doc-print-sheet .doc-wm {

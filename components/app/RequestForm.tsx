@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   formatRupiah,
   formatTanggal,
+  localIsoNow,
   nomorPlaceholder,
   todayWib,
 } from "@/lib/format";
@@ -258,6 +259,7 @@ export default function RequestForm({
       keperluan: keperluan.trim(),
       nik: nik.trim() || null,
       tanggalPengajuan,
+      submittedAt: initial?.submittedAt ?? localIsoNow(),
       tanggalPengeluaran: tanggalPengeluaran || null,
       items: filled.map((r) => ({
         tanggal: r.tanggal,
@@ -295,12 +297,14 @@ export default function RequestForm({
     if (!doc) return;
     setBusy(true);
     setError(null);
+    const submittedAt = localIsoNow();
     try {
       const filled = rows.filter(rowFilled);
       const fd = new FormData();
       fd.set("keperluan", keperluan.trim());
       fd.set("nik", nik.trim());
       fd.set("tanggalPengeluaran", tanggalPengeluaran || "");
+      fd.set("submittedAt", submittedAt);
       if (!editing) fd.set("kategori", kategori);
       const itemsPayload = filled.map((r) => ({
         tanggal: r.tanggal,
@@ -338,7 +342,7 @@ export default function RequestForm({
         return;
       }
       const nomorResmi = data.nomor || previewNomor;
-      setDoc((d) => (d ? { ...d, nomor: nomorResmi } : d));
+      setDoc((d) => (d ? { ...d, nomor: nomorResmi, submittedAt } : d));
       setResult({ nomor: nomorResmi, pdfFileId: data.pdfFileId ?? initial?.pdfFileId ?? null });
       setStep("done");
       onDone();

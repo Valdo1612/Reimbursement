@@ -11,6 +11,7 @@ export type PdfDocData = {
   keperluan: string;
   nik?: string | null;
   tanggalPengajuan: string;
+  submittedAt?: string | null;
   tanggalPengeluaran?: string | null;
   items: {
     tanggal: string;
@@ -166,48 +167,52 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
 
       <div className="doc-appr-label">
         <div style={{ width: "34%" }}>Diajukan Karyawan</div>
-        <div style={{ flex: 1 }}>Mengetahui</div>
+        <div className="doc-appr-right-label">Mengetahui</div>
       </div>
       <div className="doc-appr">
         <div className="box" style={{ width: "34%" }}>
           <div style={{ fontWeight: 700, marginTop: "1.5mm" }}>{data.nama || "-"}</div>
           <div style={{ fontWeight: 700 }}>{data.divisi || "-"}</div>
-          <div style={{ marginTop: "1.5mm" }}>{formatTanggal(data.tanggalPengajuan)}</div>
+          <div style={{ marginTop: "1.5mm" }}>
+            {data.submittedAt
+              ? formatLocalDateId(data.submittedAt)
+              : formatLocalDateId(`${data.tanggalPengajuan}T00:00:00+07:00`)}
+          </div>
+          {data.submittedAt ? <div>{formatLocalTimeId(data.submittedAt)}</div> : null}
         </div>
-        <div className="box" style={{ width: "17%" }}>
-          <div className="box-title">SPV/HEAD</div>
-        </div>
-        <div className="box" style={{ width: "18%" }}>
-          <div className="box-title">HRD</div>
-          {hrdEntries.map((e, i) => (
-            <div key={i} style={{ marginBottom: "0.8mm" }}>
-              {e.action === "approve" ? (
-                <div>Approved by {e.by}</div>
-              ) : e.action === "reject" ? (
-                <div>Rejected by ({e.by})</div>
-              ) : (
-                <div>Re-Submitted by ({e.by})</div>
-              )}
-              <div style={{ fontWeight: 700 }}>{formatLocalDateId(e.at)}</div>
-              <div>{formatLocalTimeId(e.at)}</div>
-            </div>
-          ))}
-        </div>
-        <div className="box" style={{ width: "21%" }}>
-          <div className="box-title">FINANCE</div>
-          {finEntries.map((e, i) => (
-            <div key={i} style={{ marginBottom: "0.8mm" }}>
-              {e.action === "approve" ? (
-                <div>Approved by {e.by}</div>
-              ) : e.action === "reject" ? (
-                <div>Rejected by ({e.by})</div>
-              ) : (
-                <div>Re-Submitted by ({e.by})</div>
-              )}
-              <div style={{ fontWeight: 700 }}>{formatLocalDateId(e.at)}</div>
-              <div>{formatLocalTimeId(e.at)}</div>
-            </div>
-          ))}
+        <div className="doc-appr-right">
+          <div className="box">
+            <div className="box-title">HRD&GA / Finance</div>
+            {hrdEntries.map((e, i) => (
+              <div key={i} style={{ marginBottom: "0.8mm" }}>
+                {e.action === "approve" ? (
+                  <div>Approved by {e.by}</div>
+                ) : e.action === "reject" ? (
+                  <div>Rejected by ({e.by})</div>
+                ) : (
+                  <div>Re-Submitted by ({e.by})</div>
+                )}
+                <div style={{ fontWeight: 700 }}>{formatLocalDateId(e.at)}</div>
+                <div>{formatLocalTimeId(e.at)}</div>
+              </div>
+            ))}
+          </div>
+          <div className="box">
+            <div className="box-title">Finance / HRD&GA</div>
+            {finEntries.map((e, i) => (
+              <div key={i} style={{ marginBottom: "0.8mm" }}>
+                {e.action === "approve" ? (
+                  <div>Approved by {e.by}</div>
+                ) : e.action === "reject" ? (
+                  <div>Rejected by ({e.by})</div>
+                ) : (
+                  <div>Re-Submitted by ({e.by})</div>
+                )}
+                <div style={{ fontWeight: 700 }}>{formatLocalDateId(e.at)}</div>
+                <div>{formatLocalTimeId(e.at)}</div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 

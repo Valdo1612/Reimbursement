@@ -141,6 +141,7 @@ export type AppRequest = {
   keperluan: string;
   nik: string | null;
   tanggalPengajuan: string;
+  submittedAt: string | null;
   tanggalPengeluaran: string | null;
   nominal: number;
   status: Status;

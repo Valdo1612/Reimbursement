@@ -124,6 +124,7 @@ type RequestRow = {
   keperluan: string;
   nik: string | null;
   tanggal_pengajuan: string;
+  submitted_at: string | null;
   tanggal_pengeluaran: string | null;
   total_nominal: string | number;
   status: Status;
@@ -163,6 +164,7 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
     `select r.id, r.nomor_form, r.owner_id, r.owner_username, r.nama, r.divisi,
             u.phone as owner_phone, r.kategori, r.keperluan, r.nik,
             to_char(r.tanggal_pengajuan, 'YYYY-MM-DD') as tanggal_pengajuan,
+            r.submitted_at,
             to_char(r.tanggal_pengeluaran, 'YYYY-MM-DD') as tanggal_pengeluaran,
             r.total_nominal, r.status, r.rejected_by, r.pdf_file_id,
             r.flyer_file_id, r.flyer_nama,
@@ -213,6 +215,7 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
     keperluan: r.keperluan,
     nik: r.nik,
     tanggalPengajuan: r.tanggal_pengajuan,
+    submittedAt: r.submitted_at,
     tanggalPengeluaran: r.tanggal_pengeluaran,
     nominal: Number(r.total_nominal),
     status: r.status,

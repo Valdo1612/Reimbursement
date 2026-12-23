@@ -42,6 +42,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (!keperluan) return NextResponse.json({ error: "Keperluan wajib diisi." }, { status: 400 });
   const nik = String(fd.get("nik") || "").trim() || null;
   const tanggalPengeluaran = String(fd.get("tanggalPengeluaran") || "").trim() || null;
+  const submittedAt = String(fd.get("submittedAt") || "").trim() || null;
   if (tanggalPengeluaran && !/^\d{4}-\d{2}-\d{2}$/.test(tanggalPengeluaran)) {
     return NextResponse.json({ error: "Tanggal pengeluaran tidak valid." }, { status: 400 });
   }
@@ -53,6 +54,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     keperluan,
     nik,
     tanggalPengeluaran,
+    submittedAt,
     items: parsed.items,
     flyer: flyer.file ?? null,
     flyerHapus: String(fd.get("flyerHapus") || "") === "1",

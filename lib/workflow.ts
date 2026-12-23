@@ -39,17 +39,27 @@ export async function storeFile(
  * Nilai dari klien dipakai apa adanya bila valid dan wajar (selisih maks. 15 menit dari jam server).
  * Bila tidak ada / tidak wajar, pakai jam server dalam WIB (+07:00).
  */
-function resolveLocalAt(raw?: string | null): string {
-  if (isValidLocalIso(raw)) {
-    const t = Date.parse(raw);
-    if (Math.abs(Date.now() - t) <= 15 * 60 * 1000) return raw;
-  }
+function serverLocalNowWib(): string {
   const wib = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${wib.getUTCFullYear()}-${pad(wib.getUTCMonth() + 1)}-${pad(wib.getUTCDate())}T${pad(wib.getUTCHours())}:${pad(wib.getUTCMinutes())}:${pad(wib.getUTCSeconds())}+07:00`;
 }
 
-async function regeneratePdf(requestId: string): Promise<void> {
+function resolveLocalAt(raw?: string | null): string {
+  if (isValidLocalIso(raw)) {
+    const t = Date.parse(raw);
+    if (Math.abs(Date.now() - t) <= 15 * 60 * 1000) return raw;
+  }
+  return serverLocalNowWib();
+}
+
+/** Timestamp Submit pengajuan: pakai waktu lokal perangkat apa adanya bila valid. */
+function resolveSubmittedAt(raw?: string | null): string {
+  if (isValidLocalIso(raw)) return raw;
+  return serverLocalNowWib();
+}
+
+export async function regeneratePdf(requestId: string): Promise<void> {
   const rows = await query<{
     id: string;
     nomor_form: string;
@@ -60,6 +70,7 @@ async function regeneratePdf(requestId: string): Promise<void> {
     nik: string | null;
     keperluan: string;
     tanggal_pengajuan: string;
+    submitted_at: string | null;
     tanggal_pengeluaran: string | null;
     total_nominal: string | number;
     status: Status;
@@ -77,6 +88,7 @@ async function regeneratePdf(requestId: string): Promise<void> {
   }>(
     `select id, nomor_form, kategori, owner_id, nama, divisi, nik, keperluan,
             to_char(tanggal_pengajuan, 'YYYY-MM-DD') as tanggal_pengajuan,
+            submitted_at,
             to_char(tanggal_pengeluaran, 'YYYY-MM-DD') as tanggal_pengeluaran,
             total_nominal, status, rejected_by, pdf_file_id, decision_history,
             flyer_file_id, flyer_nama, bukti_transfer_file_id, bukti_transfer_nama,
@@ -170,6 +182,7 @@ async function regeneratePdf(requestId: string): Promise<void> {
     keperluan: r.keperluan,
     nik: r.nik,
     tanggalPengajuan: r.tanggal_pengajuan,
+    submittedAt: r.submitted_at,
     tanggalPengeluaran: r.tanggal_pengeluaran,
     items: items.map((it) => ({
       tanggal: it.tanggal,
@@ -216,11 +229,13 @@ export async function createRequest(
     keperluan: string;
     nik?: string | null;
     tanggalPengeluaran?: string | null;
+    submittedAt?: string | null;
     items: ItemInput[];
     flyer?: UploadedFile | null;
   },
 ): Promise<{ ok: true; id: string; nomor: string; pdfFileId: string | null } | { ok: false; error: string }> {
   const today = todayWib();
+  const submittedAt = resolveSubmittedAt(input.submittedAt);
   try {
     const created = await withTransaction(async (client) => {
       const counter = await client.query<{ n: number }>(
@@ -237,8 +252,8 @@ export async function createRequest(
       }
       const req = await client.query<{ id: string }>(
         `insert into requests (nomor_form, kategori, owner_id, owner_username, nama, divisi, nik, keperluan,
-                               tanggal_pengajuan, tanggal_pengeluaran, total_nominal, status, flyer_file_id, flyer_nama)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::date, $11, 'pending_hrd', $12, $13)
+                               tanggal_pengajuan, submitted_at, tanggal_pengeluaran, total_nominal, status, flyer_file_id, flyer_nama)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11::date, $12, 'pending_hrd', $13, $14)
          returning id`,
         [
           nomor,
@@ -250,6 +265,7 @@ export async function createRequest(
           input.nik?.trim() || null,
           input.keperluan,
           today,
+          submittedAt,
           input.tanggalPengeluaran || null,
           total,
           flyerFileId,
@@ -311,11 +327,13 @@ export async function updateRequestByOwner(
     keperluan: string;
     nik?: string | null;
     tanggalPengeluaran?: string | null;
+    submittedAt?: string | null;
     items: ItemInput[];
     flyer?: UploadedFile | null;
     flyerHapus?: boolean;
   },
 ): Promise<{ ok: true; nomor: string; pdfFileId: string | null } | { ok: false; error: string }> {
+  const submittedAtLocal = input.submittedAt && isValidLocalIso(input.submittedAt) ? input.submittedAt : null;
   const rows = await query<{
     id: string;
     owner_id: string;
@@ -370,7 +388,8 @@ export async function updateRequestByOwner(
       await client.query(
         `update requests set keperluan = $1, nik = $2, tanggal_pengeluaran = $3::date, total_nominal = $4,
                              status = $5, rejected_by = $6, decision_history = $7::jsonb,
-                             flyer_file_id = $8, flyer_nama = $9, updated_at = now()
+                             flyer_file_id = $8, flyer_nama = $9, updated_at = now(),
+                             submitted_at = coalesce($11, submitted_at)
          where id = $10`,
         [
           input.keperluan,
@@ -383,6 +402,7 @@ export async function updateRequestByOwner(
           flyerFileId,
           flyerNama,
           requestId,
+          submittedAtLocal,
         ],
       );
       let urutan = 0;
