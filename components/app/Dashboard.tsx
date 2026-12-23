@@ -17,11 +17,23 @@ import {
 } from "@/lib/types";
 import RequestForm from "./RequestForm";
 import ApprovalPanel from "./ApprovalPanel";
+import { BudgetProofPanel, DonePanel, TransferUploadPanel, WorkerBudgetPanel } from "./WorkPanels";
 import SuperAdmin, { type AccountRow } from "./SuperAdmin";
 import InstallAppButton from "./InstallAppButton";
 import { Avatar, PressButton, ProgressIndicators, ThemeToggle, Toast } from "./Ui";
 
 type MenuKey = string;
+
+/** Fetch dengan batas waktu agar dashboard tidak pernah menggantung lama. */
+async function fetchWithTimeout(url: string, ms = 15000): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { cache: "no-store", signal: ctrl.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 function canEdit(r: AppRequest): boolean {
   return r.status === "pending_hrd" || r.status === "pending_finance" || r.status === "rejected";
@@ -64,41 +76,74 @@ export default function Dashboard() {
   const [creating, setCreating] = useState<Kategori | null>(null);
   const [editing, setEditing] = useState<AppRequest | null>(null);
 
+  const busyRef = useRef(false);
+  const hasMeRef = useRef(false);
+
   const refresh = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
-      const meRes = await fetch("/api/me", { cache: "no-store" });
+      // Saat kembali ke tab/aplikasi, sesi Clerk kadang belum siap: coba ulang sebelum menyerah.
+      let meRes = await fetchWithTimeout("/api/me");
+      for (let attempt = 0; meRes.status === 401 && attempt < 3; attempt++) {
+        await new Promise((r) => window.setTimeout(r, 700));
+        meRes = await fetchWithTimeout("/api/me");
+      }
       if (meRes.status === 401) {
+        hasMeRef.current = false;
         setMe(null);
         setLoadError("Akun belum terdaftar. Super Admin harus masuk lewat Continue with GitHub; user lain harus Sign Up.");
         return;
       }
+      if (!meRes.ok) throw new Error(`HTTP ${meRes.status}`);
       const meData = (await meRes.json()) as { user: AppUser };
+      hasMeRef.current = true;
       setMe(meData.user);
       setLoadError(null);
       const [reqRes, divRes] = await Promise.all([
-        fetch("/api/requests", { cache: "no-store" }),
-        fetch("/api/divisions", { cache: "no-store" }),
+        fetchWithTimeout("/api/requests"),
+        fetchWithTimeout("/api/divisions"),
       ]);
+      if (!reqRes.ok || !divRes.ok) throw new Error("Data belum dapat dimuat.");
       const reqData = (await reqRes.json()) as { requests?: AppRequest[] };
       const divData = (await divRes.json()) as { divisions?: string[] };
       setRequests(reqData.requests ?? []);
       setDivisions(divData.divisions ?? []);
       if (meData.user.role === "superadmin") {
-        const uRes = await fetch("/api/users", { cache: "no-store" });
-        const uData = (await uRes.json()) as { users?: AccountRow[] };
-        setUsers(uData.users ?? []);
+        const uRes = await fetchWithTimeout("/api/users");
+        if (uRes.ok) {
+          const uData = (await uRes.json()) as { users?: AccountRow[] };
+          setUsers(uData.users ?? []);
+        }
       }
     } catch {
-      setLoadError("Gagal memuat data. Periksa koneksi lalu muat ulang.");
+      // Bila data sebelumnya sudah tampil, biarkan tetap tampil dan coba lagi otomatis.
+      if (!hasMeRef.current) {
+        setLoadError("Server belum merespons (koneksi lambat). Sistem akan mencoba lagi otomatis — tekan Coba Lagi bila perlu.");
+      }
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const t = window.setInterval(() => void refresh(), 20000);
-    return () => window.clearInterval(t);
+    const t = window.setInterval(() => void refresh(), 15000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const onPageShow = () => void refresh();
+    const onOnline = () => void refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", onOnline);
+    };
   }, [refresh]);
 
   const role: Role | null = me?.role ?? null;
@@ -136,6 +181,16 @@ export default function Dashboard() {
     if (me.role === "pekerja") {
       if (key === "pengajuan") return mine.filter((r) => r.status === "pending_hrd" || r.status === "pending_finance").length;
       if (key === "diterima") return mine.filter((r) => r.status === "approved_finance").length;
+      if (key === "approve_budgeting")
+        return mine.filter(
+          (r) =>
+            r.kategori === "Budgeting" &&
+            (r.status === "pending_proof" || r.status === "proof_uploaded" || r.status === "done"),
+        ).length;
+      if (key === "pending_proof")
+        return mine.filter(
+          (r) => r.kategori === "Budgeting" && (r.status === "pending_proof" || r.status === "proof_uploaded"),
+        ).length;
       if (key === "selesai") return mine.filter((r) => r.status === "done").length;
       if (key === "ditolak") return mine.filter((r) => r.status === "rejected").length;
     }
@@ -160,6 +215,17 @@ export default function Dashboard() {
                 : r.rejectedBy === "HRD" || r.rejectedBy === "Finance"),
         ).length;
       }
+      if (key === "upload") {
+        return requests.filter((r) => r.kategori === "Reimburse" && r.status === "approved_finance").length;
+      }
+      if (key === "pending_proof") {
+        return requests.filter(
+          (r) => r.kategori === "Budgeting" && (r.status === "pending_proof" || r.status === "proof_uploaded"),
+        ).length;
+      }
+      if (key === "selesai") {
+        return requests.filter((r) => r.status === "done").length;
+      }
     }
     return undefined;
   }
@@ -171,8 +237,10 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <div className="app-shell flex min-h-screen items-center justify-center text-sm muted">
-        Memuat dashboard…
+      <div className="app-shell flex min-h-screen flex-col items-center justify-center gap-2 text-sm muted">
+        <span className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-gold/30 border-t-gold" aria-hidden="true" />
+        <span>Memuat dashboard…</span>
+        <span className="text-[11px] soft">Menyambungkan ke server ASNET…</span>
       </div>
     );
   }
@@ -370,6 +438,14 @@ export default function Dashboard() {
           ) : (role === "hrd" || role === "finance" || role === "hrd_finance") &&
             (activeKey === "approval" || activeKey === "reject") ? (
             <ApprovalPanel role={role} menuKey={activeKey} requests={requests} onChanged={refresh} />
+          ) : (role === "hrd" || role === "finance" || role === "hrd_finance") && activeKey === "upload" ? (
+            <TransferUploadPanel requests={requests} onChanged={refresh} />
+          ) : (role === "hrd" || role === "finance" || role === "hrd_finance") && activeKey === "pending_proof" ? (
+            <BudgetProofPanel requests={requests} onChanged={refresh} />
+          ) : (role === "hrd" || role === "finance" || role === "hrd_finance") && activeKey === "selesai" ? (
+            <DonePanel requests={requests} />
+          ) : me.role === "pekerja" && (activeKey === "approve_budgeting" || activeKey === "pending_proof") ? (
+            <WorkerBudgetPanel user={me} requests={mine} mode={activeKey} onChanged={refresh} />
           ) : activeDef?.soon ? (
             <SoonPanel label={activeDef.label} />
           ) : (

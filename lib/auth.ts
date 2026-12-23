@@ -129,8 +129,14 @@ type RequestRow = {
   status: Status;
   rejected_by: RejectedBy | null;
   pdf_file_id: string | null;
+  flyer_file_id: string | null;
+  flyer_nama: string | null;
   bukti_transfer_file_id: string | null;
   bukti_transfer_nama: string | null;
+  bukti_transfer_at: string | null;
+  bukti_transfer_by: string | null;
+  bukti_transfer_actor: RejectedBy | null;
+  bukti_transfer_actor_id: string | null;
   decision_history: unknown;
   created_at: string | Date;
   updated_at: string | Date;
@@ -159,7 +165,10 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
             to_char(r.tanggal_pengajuan, 'YYYY-MM-DD') as tanggal_pengajuan,
             to_char(r.tanggal_pengeluaran, 'YYYY-MM-DD') as tanggal_pengeluaran,
             r.total_nominal, r.status, r.rejected_by, r.pdf_file_id,
-            r.bukti_transfer_file_id, r.bukti_transfer_nama, r.decision_history,
+            r.flyer_file_id, r.flyer_nama,
+            r.bukti_transfer_file_id, r.bukti_transfer_nama, r.bukti_transfer_at,
+            r.bukti_transfer_by, r.bukti_transfer_actor, r.bukti_transfer_actor_id,
+            r.decision_history,
             r.created_at, r.updated_at
      from requests r
      join users u on u.id = r.owner_id
@@ -209,8 +218,14 @@ export async function listRequests(opts: { ownerId?: string }): Promise<AppReque
     status: r.status,
     rejectedBy: r.rejected_by,
     pdfFileId: r.pdf_file_id,
+    flyerFileId: r.flyer_file_id,
+    flyerNama: r.flyer_nama,
     buktiTransferFileId: r.bukti_transfer_file_id,
     buktiTransferNama: r.bukti_transfer_nama,
+    buktiTransferAt: r.bukti_transfer_at,
+    buktiTransferBy: r.bukti_transfer_by,
+    buktiTransferActor: r.bukti_transfer_actor,
+    buktiTransferActorId: r.bukti_transfer_actor_id,
     history: Array.isArray(r.decision_history) ? r.decision_history : [],
     items: byReq.get(r.id) ?? [],
     createdAt: new Date(r.created_at).toISOString(),

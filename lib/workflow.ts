@@ -1,8 +1,8 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
-import { formatNomor, pdfFileName, todayWib } from "./format";
-import { generateRequestPdf } from "./pdf";
+import { formatNomor, isValidLocalIso, localIsoNow, pdfFileName, todayWib } from "./format";
+import { generateRequestPdf, type PdfFileData } from "./pdf";
 import { pushStatus } from "./convex-client";
 import type { AppUser, DecisionEntry, Kategori, RejectedBy, Status } from "./types";
 
@@ -34,6 +34,21 @@ export async function storeFile(
   return res.rows[0].id;
 }
 
+/**
+ * Timestamp lokal perangkat (ISO 8601 + offset, contoh 2026-12-22T10:15:30+07:00).
+ * Nilai dari klien dipakai apa adanya bila valid dan wajar (selisih maks. 15 menit dari jam server).
+ * Bila tidak ada / tidak wajar, pakai jam server dalam WIB (+07:00).
+ */
+function resolveLocalAt(raw?: string | null): string {
+  if (isValidLocalIso(raw)) {
+    const t = Date.parse(raw);
+    if (Math.abs(Date.now() - t) <= 15 * 60 * 1000) return raw;
+  }
+  const wib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${wib.getUTCFullYear()}-${pad(wib.getUTCMonth() + 1)}-${pad(wib.getUTCDate())}T${pad(wib.getUTCHours())}:${pad(wib.getUTCMinutes())}:${pad(wib.getUTCSeconds())}+07:00`;
+}
+
 async function regeneratePdf(requestId: string): Promise<void> {
   const rows = await query<{
     id: string;
@@ -51,11 +66,21 @@ async function regeneratePdf(requestId: string): Promise<void> {
     rejected_by: RejectedBy | null;
     pdf_file_id: string | null;
     decision_history: DecisionEntry[] | null;
+    flyer_file_id: string | null;
+    flyer_nama: string | null;
+    bukti_transfer_file_id: string | null;
+    bukti_transfer_nama: string | null;
+    bukti_transfer_at: string | null;
+    bukti_transfer_by: string | null;
+    bukti_transfer_actor: RejectedBy | null;
+    bukti_transfer_actor_id: string | null;
   }>(
     `select id, nomor_form, kategori, owner_id, nama, divisi, nik, keperluan,
             to_char(tanggal_pengajuan, 'YYYY-MM-DD') as tanggal_pengajuan,
             to_char(tanggal_pengeluaran, 'YYYY-MM-DD') as tanggal_pengeluaran,
-            total_nominal, status, rejected_by, pdf_file_id, decision_history
+            total_nominal, status, rejected_by, pdf_file_id, decision_history,
+            flyer_file_id, flyer_nama, bukti_transfer_file_id, bukti_transfer_nama,
+            bukti_transfer_at, bukti_transfer_by, bukti_transfer_actor, bukti_transfer_actor_id
      from requests where id = $1`,
     [requestId],
   );
@@ -70,15 +95,21 @@ async function regeneratePdf(requestId: string): Promise<void> {
     qty: number;
     nominal: string | number;
     bukti_nama: string | null;
+    bukti_file_id: string | null;
   }>(
-    `select urutan, to_char(tanggal, 'YYYY-MM-DD') as tanggal, jenis, deskripsi, qty, nominal, bukti_nama
+    `select urutan, to_char(tanggal, 'YYYY-MM-DD') as tanggal, jenis, deskripsi, qty, nominal, bukti_nama, bukti_file_id
      from request_items where request_id = $1 order by urutan asc`,
     [requestId],
   );
 
   const history: DecisionEntry[] = Array.isArray(r.decision_history) ? r.decision_history : [];
   const actorIds = Array.from(
-    new Set(history.map((h) => h.actorId).filter((x): x is string => Boolean(x))),
+    new Set(
+      [
+        ...history.map((h) => h.actorId),
+        r.bukti_transfer_actor_id,
+      ].filter((x): x is string => Boolean(x)),
+    ),
   );
   const signatures: Record<string, Uint8Array> = {};
   if (actorIds.length > 0) {
@@ -91,9 +122,45 @@ async function regeneratePdf(requestId: string): Promise<void> {
     for (const s of sigRows) signatures[s.id] = Uint8Array.from(s.data);
   }
 
+  // Kumpulkan semua file yang perlu disisipkan ke PDF.
+  const fileIds = Array.from(
+    new Set(
+      [
+        r.bukti_transfer_file_id,
+        r.flyer_file_id,
+        ...items.map((it) => it.bukti_file_id),
+      ].filter((x): x is string => Boolean(x)),
+    ),
+  );
+  const files: Record<string, PdfFileData> = {};
+  if (fileIds.length > 0) {
+    const fileRows = await query<{ id: string; name: string; mime: string; data: Buffer }>(
+      `select id, name, mime, data from files where id::text = any($1::text[])`,
+      [fileIds],
+    );
+    for (const f of fileRows) {
+      files[f.id] = { name: f.name, mime: f.mime, data: Uint8Array.from(f.data) };
+    }
+  }
+
   const last = history[history.length - 1];
-  const watermark =
-    r.status === "rejected" ? "rejected" : last?.action === "resubmit" ? "resubmitted" : null;
+  let watermark: "rejected" | "resubmitted" | "proof_required" | "paid" | null = null;
+  if (r.status === "rejected") watermark = "rejected";
+  else if (last?.action === "resubmit") watermark = "resubmitted";
+  else if (r.kategori === "Budgeting" && r.status === "pending_proof") watermark = "proof_required";
+  else if (r.kategori === "Reimburse" && r.status === "done" && r.bukti_transfer_file_id) watermark = "paid";
+
+  const transfer =
+    r.bukti_transfer_file_id && files[r.bukti_transfer_file_id]
+      ? {
+          fileId: r.bukti_transfer_file_id,
+          name: r.bukti_transfer_nama || files[r.bukti_transfer_file_id].name,
+          at: r.bukti_transfer_at || new Date().toISOString(),
+          by: r.bukti_transfer_by || "-",
+          actor: (r.bukti_transfer_actor || "Finance") as "HRD" | "Finance" | "Super Admin",
+          actorId: r.bukti_transfer_actor_id || undefined,
+        }
+      : null;
 
   const bytes = await generateRequestPdf({
     nomor: r.nomor_form,
@@ -110,12 +177,17 @@ async function regeneratePdf(requestId: string): Promise<void> {
       deskripsi: it.deskripsi,
       qty: it.qty,
       nominal: Number(it.nominal),
-      bukti: it.bukti_nama || "-",
+      bukti: it.bukti_nama || (r.kategori === "Reimburse" ? "-" : ""),
+      buktiFileId: it.bukti_file_id,
     })),
     total: Number(r.total_nominal),
     history,
     signatures,
     watermark,
+    files,
+    flyerFileId: r.flyer_file_id,
+    flyerNama: r.flyer_nama,
+    transfer,
   });
 
   const buf = Buffer.from(bytes);
@@ -145,6 +217,7 @@ export async function createRequest(
     nik?: string | null;
     tanggalPengeluaran?: string | null;
     items: ItemInput[];
+    flyer?: UploadedFile | null;
   },
 ): Promise<{ ok: true; id: string; nomor: string; pdfFileId: string | null } | { ok: false; error: string }> {
   const today = todayWib();
@@ -158,10 +231,14 @@ export async function createRequest(
       if (urut > 10000) throw new Error("Nomor urut pengajuan tahun ini sudah melewati 10000.");
       const nomor = formatNomor(urut, input.kategori, today);
       const total = input.items.reduce((sum, it) => sum + it.nominal, 0);
+      let flyerFileId: string | null = null;
+      if (input.flyer) {
+        flyerFileId = await storeFile(client, actor.id, input.flyer);
+      }
       const req = await client.query<{ id: string }>(
         `insert into requests (nomor_form, kategori, owner_id, owner_username, nama, divisi, nik, keperluan,
-                               tanggal_pengajuan, tanggal_pengeluaran, total_nominal, status)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::date, $11, 'pending_hrd')
+                               tanggal_pengajuan, tanggal_pengeluaran, total_nominal, status, flyer_file_id, flyer_nama)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::date, $11, 'pending_hrd', $12, $13)
          returning id`,
         [
           nomor,
@@ -175,6 +252,8 @@ export async function createRequest(
           today,
           input.tanggalPengeluaran || null,
           total,
+          flyerFileId,
+          input.flyer?.name || null,
         ],
       );
       const requestId = req.rows[0].id;
@@ -233,6 +312,8 @@ export async function updateRequestByOwner(
     nik?: string | null;
     tanggalPengeluaran?: string | null;
     items: ItemInput[];
+    flyer?: UploadedFile | null;
+    flyerHapus?: boolean;
   },
 ): Promise<{ ok: true; nomor: string; pdfFileId: string | null } | { ok: false; error: string }> {
   const rows = await query<{
@@ -241,7 +322,10 @@ export async function updateRequestByOwner(
     status: Status;
     nomor_form: string;
     pdf_file_id: string | null;
-  }>(`select id, owner_id, status, nomor_form, pdf_file_id from requests where id = $1`, [requestId]);
+    flyer_file_id: string | null;
+  }>(`select id, owner_id, status, nomor_form, pdf_file_id, flyer_file_id from requests where id = $1`, [
+    requestId,
+  ]);
   const r = rows[0];
   if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
   if (r.owner_id !== actor.id) return { ok: false, error: "Anda hanya dapat mengedit pengajuan sendiri." };
@@ -251,6 +335,7 @@ export async function updateRequestByOwner(
 
   try {
     const wasRejected = r.status === "rejected";
+    let removedFlyer: string | null = null;
     await withTransaction(async (client) => {
       const old = await client.query<{ bukti_file_id: string | null }>(
         `select bukti_file_id from request_items where request_id = $1`,
@@ -264,14 +349,29 @@ export async function updateRequestByOwner(
       );
       const deleteFiles = oldFiles.filter((f) => !keepFiles.has(f));
       if (deleteFiles.length > 0) {
-        await client.query(`delete from files where id = any($1::uuid[])`, [deleteFiles]);
+        await client.query(`delete from files where id::text = any($1::text[])`, [deleteFiles]);
       }
       await client.query(`delete from request_items where request_id = $1`, [requestId]);
       const total = input.items.reduce((sum, it) => sum + it.nominal, 0);
+      let flyerFileId = r.flyer_file_id;
+      let flyerNama: string | null = null;
+      if (flyerFileId) {
+        const fl = await client.query<{ name: string }>(`select name from files where id::text = $1`, [flyerFileId]);
+        flyerNama = fl.rows[0]?.name ?? null;
+      }
+      if (input.flyer) {
+        flyerFileId = await storeFile(client, actor.id, input.flyer);
+        flyerNama = input.flyer.name;
+      } else if (input.flyerHapus) {
+        if (flyerFileId) removedFlyer = flyerFileId;
+        flyerFileId = null;
+        flyerNama = null;
+      }
       await client.query(
         `update requests set keperluan = $1, nik = $2, tanggal_pengeluaran = $3::date, total_nominal = $4,
-                             status = $5, rejected_by = $6, decision_history = $7::jsonb, updated_at = now()
-         where id = $8`,
+                             status = $5, rejected_by = $6, decision_history = $7::jsonb,
+                             flyer_file_id = $8, flyer_nama = $9, updated_at = now()
+         where id = $10`,
         [
           input.keperluan,
           input.nik?.trim() || null,
@@ -280,6 +380,8 @@ export async function updateRequestByOwner(
           wasRejected ? "pending_hrd" : r.status,
           wasRejected ? null : undefined,
           wasRejected ? "[]" : JSON.stringify(await getHistory(requestId)),
+          flyerFileId,
+          flyerNama,
           requestId,
         ],
       );
@@ -311,6 +413,9 @@ export async function updateRequestByOwner(
         [requestId, actor.id, actor.role, wasRejected ? "Edit & submit ulang" : "Edit pengajuan"],
       );
     });
+    if (removedFlyer) {
+      await query(`delete from files where id::text = $1`, [removedFlyer]);
+    }
     await regeneratePdf(requestId);
     await pushStatus({
       username: actor.username,
@@ -388,31 +493,44 @@ export async function updateRequestItemsBySuperAdmin(
   }
 }
 
+export type ActionResult =
+  | { ok: true; status: Status; nomor: string; username: string }
+  | { ok: false; error: string };
+
 export async function applyAction(
   requestId: string,
   actor: AppUser,
   action: ActionKind,
-): Promise<{ ok: true; status: Status; nomor: string; username: string } | { ok: false; error: string }> {
+  opts: { at?: string | null; bukti?: UploadedFile | null } = {},
+): Promise<ActionResult> {
   const rows = await query<{
     id: string;
     owner_username: string;
     nomor_form: string;
+    kategori: Kategori;
     status: Status;
     rejected_by: RejectedBy | null;
     decision_history: DecisionEntry[] | null;
-  }>(`select id, owner_username, nomor_form, status, rejected_by, decision_history from requests where id = $1`, [
-    requestId,
-  ]);
+  }>(
+    `select id, owner_username, nomor_form, kategori, status, rejected_by, decision_history
+     from requests where id = $1`,
+    [requestId],
+  );
   const r = rows[0];
   if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
   const history: DecisionEntry[] = Array.isArray(r.decision_history) ? r.decision_history : [];
-  const at = new Date().toISOString();
+  const at = resolveLocalAt(opts.at);
   let newStatus: Status = r.status;
   let rejectedBy: RejectedBy | null = r.rejected_by;
   let actorLabel: DecisionEntry["actor"];
   let entryAction: DecisionEntry["action"];
   let eventAksi: string;
   let note = "";
+  let transfer:
+    | { file: UploadedFile; actorLabel: "HRD" | "Finance" | "Super Admin" }
+    | null = null;
+
+  const budgetingFinal = (status: Status) => r.kategori === "Budgeting" && status === "pending_finance";
 
   if (actor.role === "hrd") {
     actorLabel = "HRD";
@@ -446,11 +564,20 @@ export async function applyAction(
     if (action === "approve") {
       if (r.status !== "pending_finance")
         return { ok: false, error: "Pengajuan ini tidak menunggu approval Finance." };
-      newStatus = "approved_finance";
       rejectedBy = null;
       entryAction = "approve";
       eventAksi = "approve_finance";
-      note = "Disetujui Finance - siap dibayar.";
+      if (budgetingFinal(r.status)) {
+        if (!opts.bukti) {
+          return { ok: false, error: "Approval Budgeting wajib menyertakan file Bukti Transfer (JPG/JPEG/PNG/PDF)." };
+        }
+        newStatus = "pending_proof";
+        transfer = { file: opts.bukti, actorLabel: "Finance" };
+        note = "Disetujui Finance - bukti transfer diunggah, menunggu bukti pengeluaran user (Pending Proof Required).";
+      } else {
+        newStatus = "approved_finance";
+        note = "Disetujui Finance - menunggu Upload Bukti Transfer.";
+      }
     } else if (action === "reject") {
       if (r.status !== "pending_finance")
         return { ok: false, error: "Pengajuan ini tidak menunggu approval Finance." };
@@ -478,13 +605,23 @@ export async function applyAction(
       if (!hrdStage && !finStage)
         return { ok: false, error: "Pengajuan ini tidak menunggu approval HRD atau Finance." };
       actorLabel = hrdStage ? "HRD" : "Finance";
-      newStatus = hrdStage ? "pending_finance" : "approved_finance";
       rejectedBy = null;
       entryAction = "approve";
       eventAksi = hrdStage ? "approve_hrd" : "approve_finance";
-      note = hrdStage
-        ? "Disetujui HRD - menunggu approval Finance."
-        : "Disetujui Finance - siap dibayar.";
+      if (!hrdStage && budgetingFinal(r.status)) {
+        if (!opts.bukti) {
+          return { ok: false, error: "Approval Budgeting wajib menyertakan file Bukti Transfer (JPG/JPEG/PNG/PDF)." };
+        }
+        newStatus = "pending_proof";
+        transfer = { file: opts.bukti, actorLabel: "Finance" };
+        note =
+          "Disetujui HRD & Finance - bukti transfer diunggah, menunggu bukti pengeluaran user (Pending Proof Required).";
+      } else {
+        newStatus = hrdStage ? "pending_finance" : "approved_finance";
+        note = hrdStage
+          ? "Disetujui HRD - menunggu approval Finance."
+          : "Disetujui Finance - menunggu Upload Bukti Transfer.";
+      }
     } else if (action === "reject") {
       if (!hrdStage && !finStage)
         return { ok: false, error: "Pengajuan ini tidak menunggu approval HRD atau Finance." };
@@ -512,14 +649,27 @@ export async function applyAction(
     if (action === "superadmin_approve") {
       if (r.status !== "pending_hrd" && r.status !== "pending_finance")
         return { ok: false, error: "Pengajuan ini tidak berada di Pending List." };
-      newStatus = r.status === "pending_hrd" ? "pending_finance" : "approved_finance";
       rejectedBy = null;
       entryAction = "approve";
       eventAksi = "superadmin_approve";
-      note =
-        newStatus === "pending_finance"
-          ? "Di-approve Super Admin - lanjut ke approval Finance."
-          : "Di-approve Super Admin - siap dibayar.";
+      if (r.status === "pending_finance" && r.kategori === "Budgeting") {
+        if (!opts.bukti) {
+          return {
+            ok: false,
+            error:
+              "Approve Budgeting tahap Finance harus lewat menu Approval HRD/Finance agar Bukti Transfer ikut diunggah.",
+          };
+        }
+        newStatus = "pending_proof";
+        transfer = { file: opts.bukti, actorLabel: "Super Admin" };
+        note = "Di-approve Super Admin - bukti transfer diunggah, menunggu bukti pengeluaran user.";
+      } else {
+        newStatus = r.status === "pending_hrd" ? "pending_finance" : "approved_finance";
+        note =
+          newStatus === "pending_finance"
+            ? "Di-approve Super Admin - lanjut ke approval Finance."
+            : "Di-approve Super Admin - menunggu Upload Bukti Transfer.";
+      }
     } else if (action === "superadmin_reject") {
       if (r.status !== "pending_hrd" && r.status !== "pending_finance")
         return { ok: false, error: "Pengajuan ini tidak berada di Pending List." };
@@ -547,15 +697,49 @@ export async function applyAction(
     ...history,
     { actor: actorLabel, action: entryAction, by: actor.nama, at, actorId: actor.id },
   ];
-  await query(
-    `update requests set status = $1, rejected_by = $2, decision_history = $3::jsonb, updated_at = now()
-     where id = $4`,
-    [newStatus, rejectedBy, JSON.stringify(nextHistory), requestId],
-  );
-  await query(
-    `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, $4, $5)`,
-    [requestId, actor.id, actor.role, eventAksi, note],
-  );
+
+  try {
+    await withTransaction(async (client) => {
+      let transferFileId: string | null = null;
+      if (transfer) {
+        transferFileId = await storeFile(client, actor.id, transfer.file);
+      }
+      if (transfer && transferFileId) {
+        await client.query(
+          `update requests set status = $1, rejected_by = $2, decision_history = $3::jsonb,
+                               bukti_transfer_file_id = $4, bukti_transfer_nama = $5, bukti_transfer_at = $6,
+                               bukti_transfer_by = $7, bukti_transfer_actor = $8, bukti_transfer_actor_id = $9,
+                               updated_at = now()
+           where id = $10`,
+          [
+            newStatus,
+            rejectedBy,
+            JSON.stringify(nextHistory),
+            transferFileId,
+            transfer!.file.name,
+            at,
+            actor.nama,
+            transfer!.actorLabel,
+            actor.id,
+            requestId,
+          ],
+        );
+      } else {
+        await client.query(
+          `update requests set status = $1, rejected_by = $2, decision_history = $3::jsonb, updated_at = now()
+           where id = $4`,
+          [newStatus, rejectedBy, JSON.stringify(nextHistory), requestId],
+        );
+      }
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, $4, $5)`,
+        [requestId, actor.id, actor.role, eventAksi, transfer ? `${note} [bukti: ${transfer.file.name}]` : note],
+      );
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan aksi." };
+  }
+
   await regeneratePdf(requestId);
   await pushStatus({
     username: r.owner_username,
@@ -567,6 +751,186 @@ export async function applyAction(
   return { ok: true, status: newStatus, nomor: r.nomor_form, username: r.owner_username };
 }
 
+/**
+ * Reimburse: HRD/Finance mengupload Bukti Transfer setelah approval Finance.
+ * File masuk halaman berikutnya di PDF + watermark PAID, status menjadi Selesai (done).
+ */
+export async function uploadTransferProof(
+  requestId: string,
+  actor: AppUser,
+  opts: { file: UploadedFile; at?: string | null },
+): Promise<{ ok: true; status: Status; nomor: string } | { ok: false; error: string }> {
+  if (actor.role !== "hrd" && actor.role !== "finance" && actor.role !== "hrd_finance") {
+    return { ok: false, error: "Hanya HRD atau Finance yang dapat mengupload Bukti Transfer." };
+  }
+  const rows = await query<{
+    id: string;
+    owner_username: string;
+    nomor_form: string;
+    kategori: Kategori;
+    status: Status;
+    bukti_transfer_file_id: string | null;
+  }>(`select id, owner_username, nomor_form, kategori, status, bukti_transfer_file_id from requests where id = $1`, [
+    requestId,
+  ]);
+  const r = rows[0];
+  if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
+  if (r.kategori !== "Reimburse") {
+    return { ok: false, error: "Untuk Budgeting, Bukti Transfer diunggah bersamaan dengan Approval." };
+  }
+  if (r.status !== "approved_finance" && r.status !== "done") {
+    return { ok: false, error: "Pengajuan ini belum disetujui HRD dan Finance." };
+  }
+  const at = resolveLocalAt(opts.at);
+  const actorLabel: RejectedBy = actor.role === "hrd" ? "HRD" : "Finance";
+  const oldFileId = r.bukti_transfer_file_id;
+  try {
+    let newFileId = "";
+    await withTransaction(async (client) => {
+      newFileId = await storeFile(client, actor.id, opts.file);
+      await client.query(
+        `update requests set status = 'done', bukti_transfer_file_id = $1, bukti_transfer_nama = $2,
+                             bukti_transfer_at = $3, bukti_transfer_by = $4, bukti_transfer_actor = $5,
+                             bukti_transfer_actor_id = $6, updated_at = now()
+         where id = $7`,
+        [newFileId, opts.file.name, at, actor.nama, actorLabel, actor.id, requestId],
+      );
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'upload_bukti', $4)`,
+        [requestId, actor.id, actor.role, `Bukti transfer diunggah oleh ${actor.nama} (${opts.file.name}) - Selesai.`],
+      );
+      if (oldFileId && oldFileId !== newFileId) {
+        await client.query(`delete from files where id::text = $1`, [oldFileId]);
+      }
+    });
+    await regeneratePdf(requestId);
+    await pushStatus({
+      username: r.owner_username,
+      requestId,
+      nomor: r.nomor_form,
+      status: "done",
+      note: `${r.nomor_form}: Bukti transfer diunggah - Selesai.`,
+    });
+    return { ok: true, status: "done", nomor: r.nomor_form };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan bukti transfer." };
+  }
+}
+
+/**
+ * Budgeting: user mengupload bukti pengeluaran (mengisi kolom Bukti di halaman 1).
+ * Setelah semua bukti terupload, watermark PROOF REQUIRED hilang otomatis.
+ */
+export async function uploadBudgetProofByOwner(
+  requestId: string,
+  actor: AppUser,
+  files: (UploadedFile | null)[],
+): Promise<{ ok: true; status: Status; nomor: string } | { ok: false; error: string }> {
+  const rows = await query<{
+    id: string;
+    owner_id: string;
+    owner_username: string;
+    nomor_form: string;
+    kategori: Kategori;
+    status: Status;
+  }>(`select id, owner_id, owner_username, nomor_form, kategori, status from requests where id = $1`, [requestId]);
+  const r = rows[0];
+  if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
+  if (r.owner_id !== actor.id) return { ok: false, error: "Hanya pemilik pengajuan yang dapat mengupload bukti." };
+  if (r.kategori !== "Budgeting") return { ok: false, error: "Upload bukti ini khusus pengajuan Budgeting." };
+  if (r.status !== "pending_proof" && r.status !== "proof_uploaded") {
+    return { ok: false, error: "Pengajuan ini tidak sedang menunggu bukti pengeluaran." };
+  }
+  const items = await query<{ id: string; urutan: number; bukti_file_id: string | null }>(
+    `select id, urutan, bukti_file_id from request_items where request_id = $1 order by urutan asc`,
+    [requestId],
+  );
+  if (items.length === 0) return { ok: false, error: "Tidak ada baris rencana pengeluaran." };
+  for (let i = 0; i < items.length; i++) {
+    if (!files[i]) return { ok: false, error: `Bukti baris ${i + 1} wajib diupload (JPG/JPEG/PNG/PDF).` };
+  }
+  try {
+    await withTransaction(async (client) => {
+      for (let i = 0; i < items.length; i++) {
+        const f = files[i]!;
+        const newId = await storeFile(client, actor.id, f);
+        await client.query(`update request_items set bukti_file_id = $1, bukti_nama = $2 where id = $3`, [
+          newId,
+          f.name,
+          items[i].id,
+        ]);
+        if (items[i].bukti_file_id && items[i].bukti_file_id !== newId) {
+          await client.query(`delete from files where id::text = $1`, [items[i].bukti_file_id]);
+        }
+      }
+      await client.query(`update requests set status = 'proof_uploaded', updated_at = now() where id = $1`, [
+        requestId,
+      ]);
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'upload_bukti', $4)`,
+        [requestId, actor.id, actor.role, `User mengupload bukti pengeluaran Budgeting (${items.length} baris).`],
+      );
+    });
+    await regeneratePdf(requestId);
+    await pushStatus({
+      username: r.owner_username,
+      requestId,
+      nomor: r.nomor_form,
+      status: "proof_uploaded",
+      note: `${r.nomor_form}: Bukti pengeluaran diunggah - menunggu CONFIRM PROOF.`,
+    });
+    return { ok: true, status: "proof_uploaded", nomor: r.nomor_form };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan bukti pengeluaran." };
+  }
+}
+
+/** Budgeting: HRD/Finance klik CONFIRM PROOF -> Selesai (done). */
+export async function confirmBudgetProof(
+  requestId: string,
+  actor: AppUser,
+  opts: { at?: string | null } = {},
+): Promise<{ ok: true; status: Status; nomor: string } | { ok: false; error: string }> {
+  if (actor.role !== "hrd" && actor.role !== "finance" && actor.role !== "hrd_finance") {
+    return { ok: false, error: "Hanya HRD atau Finance yang dapat mengonfirmasi bukti." };
+  }
+  const rows = await query<{
+    id: string;
+    owner_username: string;
+    nomor_form: string;
+    kategori: Kategori;
+    status: Status;
+  }>(`select id, owner_username, nomor_form, kategori, status from requests where id = $1`, [requestId]);
+  const r = rows[0];
+  if (!r) return { ok: false, error: "Pengajuan tidak ditemukan." };
+  if (r.kategori !== "Budgeting") return { ok: false, error: "CONFIRM PROOF khusus pengajuan Budgeting." };
+  if (r.status === "done") return { ok: false, error: "Pengajuan ini sudah Selesai." };
+  if (r.status !== "proof_uploaded") {
+    return { ok: false, error: "User belum mengupload bukti pengeluaran untuk pengajuan ini." };
+  }
+  const at = resolveLocalAt(opts.at);
+  try {
+    await withTransaction(async (client) => {
+      await client.query(`update requests set status = 'done', updated_at = now() where id = $1`, [requestId]);
+      await client.query(
+        `insert into request_events (request_id, actor_id, actor_role, aksi, catatan) values ($1, $2, $3, 'confirm_proof', $4)`,
+        [requestId, actor.id, actor.role, `Proof dikonfirmasi oleh ${actor.nama} pada ${at} - Selesai.`],
+      );
+    });
+    await regeneratePdf(requestId);
+    await pushStatus({
+      username: r.owner_username,
+      requestId,
+      nomor: r.nomor_form,
+      status: "done",
+      note: `${r.nomor_form}: Proof dikonfirmasi - Selesai.`,
+    });
+    return { ok: true, status: "done", nomor: r.nomor_form };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal mengonfirmasi bukti." };
+  }
+}
+
 /** Hapus akun beserta seluruh datanya (khusus Super Admin). */
 export async function deleteUserData(userId: string): Promise<void> {
   await withTransaction(async (client) => {
@@ -576,3 +940,5 @@ export async function deleteUserData(userId: string): Promise<void> {
     await client.query(`delete from users where id = $1`, [userId]);
   });
 }
+
+export { localIsoNow };

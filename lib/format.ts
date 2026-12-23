@@ -36,6 +36,115 @@ export function todayWib(): string {
   return now.toISOString().slice(0, 10);
 }
 
+/**
+ * Waktu lokal perangkat saat ini dalam format ISO 8601 lengkap dengan offset zona waktu.
+ * Contoh: 2026-12-22T10:15:30+07:00
+ */
+export function localIsoNow(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const abs = Math.abs(off);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+const LOCAL_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** Validasi ISO 8601 dengan offset. Mengembalikan true bila format dan tanggal valid. */
+export function isValidLocalIso(value: unknown): value is string {
+  if (typeof value !== "string" || !LOCAL_ISO_RE.test(value)) return false;
+  const t = Date.parse(value);
+  return Number.isFinite(t);
+}
+
+const BULAN = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+type ParsedLocal = {
+  day: number;
+  month: number;
+  year: number;
+  hour: number;
+  minute: number;
+  second: number;
+  offsetMinutes: number;
+};
+
+function parseLocalParts(input: string | Date): ParsedLocal {
+  if (typeof input === "string") {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.exec(input);
+    if (m) {
+      let offsetMinutes = 7 * 60;
+      if (m[7] && m[7] !== "Z") {
+        const om = /^([+-])(\d{2}):(\d{2})$/.exec(m[7]);
+        if (om) offsetMinutes = (om[1] === "-" ? -1 : 1) * (Number(om[2]) * 60 + Number(om[3]));
+      } else if (m[7] === "Z") {
+        offsetMinutes = 0;
+      }
+      return {
+        day: Number(m[3]),
+        month: Number(m[2]),
+        year: Number(m[1]),
+        hour: Number(m[4]),
+        minute: Number(m[5]),
+        second: Number(m[6]),
+        offsetMinutes,
+      };
+    }
+  }
+  // Fallback: Date biasa → tampilkan dalam WIB (UTC+7).
+  const d = input instanceof Date ? input : new Date(input);
+  const wib = new Date((Number.isFinite(d.getTime()) ? d.getTime() : Date.now()) + 7 * 60 * 60 * 1000);
+  return {
+    day: wib.getUTCDate(),
+    month: wib.getUTCMonth() + 1,
+    year: wib.getUTCFullYear(),
+    hour: wib.getUTCHours(),
+    minute: wib.getUTCMinutes(),
+    second: wib.getUTCSeconds(),
+    offsetMinutes: 7 * 60,
+  };
+}
+
+/** "22 Desember 2026" dari waktu lokal ISO 8601 (offset dipertahankan apa adanya). */
+export function formatLocalDateId(input: string | Date): string {
+  const p = parseLocalParts(input);
+  return `${p.day} ${BULAN[Math.max(0, Math.min(11, p.month - 1))]} ${p.year}`;
+}
+
+function zoneLabel(offsetMinutes: number): string {
+  if (offsetMinutes === 420) return "WIB";
+  if (offsetMinutes === 480) return "WITA";
+  if (offsetMinutes === 540) return "WIT";
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMinutes);
+  return `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+}
+
+/** "10:15:30 WIB" dari waktu lokal ISO 8601 (offset dipertahankan apa adanya). */
+export function formatLocalTimeId(input: string | Date): string {
+  const p = parseLocalParts(input);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)} ${zoneLabel(p.offsetMinutes)}`;
+}
+
+/** "22 Desember 2026, 10:15:30 WIB" untuk tampilan daftar/dashboard. */
+export function formatLocalDateTime(input: string | Date): string {
+  return `${formatLocalDateId(input)}, ${formatLocalTimeId(input)}`;
+}
+
 /** "18/12/2026 - 13:06 WIB" dari waktu ISO/UTC. */
 export function formatWibDateTime(input: string | Date): string {
   const d = new Date(input);
@@ -52,10 +161,14 @@ export function pdfFileName(nomor: string): string {
   return `${nomor.replace(/\//g, "-")}.pdf`;
 }
 
-export function watermarkOf(r: Pick<AppRequest, "status" | "history">): "rejected" | "resubmitted" | null {
+export function watermarkOf(
+  r: Pick<AppRequest, "status" | "history" | "kategori" | "buktiTransferFileId">,
+): "rejected" | "resubmitted" | "proof_required" | "paid" | null {
   if (r.status === "rejected") return "rejected";
   const last: DecisionEntry | undefined = r.history[r.history.length - 1];
   if (last?.action === "resubmit") return "resubmitted";
+  if (r.kategori === "Budgeting" && r.status === "pending_proof") return "proof_required";
+  if (r.kategori === "Reimburse" && r.status === "done" && r.buktiTransferFileId) return "paid";
   return null;
 }
 
@@ -65,8 +178,13 @@ export type ProgressStep = {
   state: "done" | "current" | "todo" | "error";
 };
 
-export function progressSteps(r: Pick<AppRequest, "status" | "rejectedBy">): ProgressStep[] {
-  const order = ["Pengajuan", "Approval HRD", "Approval Finance", "Bukti Transfer", "Selesai"];
+export function progressSteps(
+  r: Pick<AppRequest, "status" | "rejectedBy" | "kategori">,
+): ProgressStep[] {
+  const order =
+    r.kategori === "Budgeting"
+      ? ["Pengajuan", "Approve Budgeting", "Pending Proof Required", "Confirm Proof", "Selesai"]
+      : ["Pengajuan", "Approval HRD", "Approval Finance", "Bukti Transfer", "Selesai"];
   let current = 0;
   let error = false;
   switch (r.status) {
@@ -74,9 +192,15 @@ export function progressSteps(r: Pick<AppRequest, "status" | "rejectedBy">): Pro
       current = 1;
       break;
     case "pending_finance":
-      current = 2;
+      current = r.kategori === "Budgeting" ? 1 : 2;
       break;
     case "approved_finance":
+      current = r.kategori === "Budgeting" ? 2 : 3;
+      break;
+    case "pending_proof":
+      current = 2;
+      break;
+    case "proof_uploaded":
       current = 3;
       break;
     case "done":

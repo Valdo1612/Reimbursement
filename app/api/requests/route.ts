@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, listRequests } from "@/lib/auth";
-import { parseItemsFromForm } from "@/lib/parse-request";
+import { parseItemsFromForm, parseOptionalFile } from "@/lib/parse-request";
 import { createRequest } from "@/lib/workflow";
 import type { Kategori } from "@/lib/types";
 
@@ -39,6 +39,8 @@ export async function POST(req: Request) {
   }
   const parsed = await parseItemsFromForm(fd);
   if (!parsed.items) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const flyer = await parseOptionalFile(fd, "flyer");
+  if (flyer.error) return NextResponse.json({ error: flyer.error }, { status: 400 });
 
   const res = await createRequest(user, {
     kategori: kategori as Kategori,
@@ -46,6 +48,7 @@ export async function POST(req: Request) {
     nik,
     tanggalPengeluaran,
     items: parsed.items,
+    flyer: flyer.file ?? null,
   });
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
   return NextResponse.json(res);

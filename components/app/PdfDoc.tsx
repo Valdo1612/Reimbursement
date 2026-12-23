@@ -1,7 +1,7 @@
 "use client";
 
-import { formatRupiah, formatTanggal, formatWibDateTime, watermarkOf } from "@/lib/format";
-import type { AppRequest, DecisionEntry, Kategori } from "@/lib/types";
+import { formatLocalDateId, formatLocalTimeId, formatRupiah, formatTanggal, watermarkOf } from "@/lib/format";
+import type { AppRequest, DecisionEntry, Kategori, PdfWatermark } from "@/lib/types";
 
 export type PdfDocData = {
   kategori: Kategori;
@@ -22,7 +22,9 @@ export type PdfDocData = {
   }[];
   total: number;
   history?: DecisionEntry[];
-  watermark?: "rejected" | "resubmitted" | null;
+  watermark?: PdfWatermark;
+  flyerName?: string | null;
+  flyerPreviewUrl?: string | null;
 };
 
 function shortDate(iso: string): string {
@@ -50,7 +52,13 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
     <div className="doc-print-sheet">
       {data.watermark ? (
         <div className={`doc-wm ${data.watermark}`}>
-          {data.watermark === "rejected" ? "Rejected" : "Re-Submitted"}
+          {data.watermark === "rejected"
+            ? "Rejected"
+            : data.watermark === "resubmitted"
+              ? "Re-Submitted"
+              : data.watermark === "proof_required"
+                ? "PROOF REQUIRED"
+                : "PAID"}
         </div>
       ) : null}
 
@@ -158,7 +166,6 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
           <div className="box-title">HRD</div>
           {hrdEntries.map((e, i) => (
             <div key={i} style={{ marginBottom: "0.8mm" }}>
-              <div style={{ fontWeight: 700 }}>{formatWibDateTime(e.at)}</div>
               {e.action === "approve" ? (
                 <div>Approved by {e.by}</div>
               ) : e.action === "reject" ? (
@@ -166,6 +173,8 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
               ) : (
                 <div>Re-Submitted by ({e.by})</div>
               )}
+              <div style={{ fontWeight: 700 }}>{formatLocalDateId(e.at)}</div>
+              <div>{formatLocalTimeId(e.at)}</div>
             </div>
           ))}
         </div>
@@ -173,7 +182,6 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
           <div className="box-title">FINANCE</div>
           {finEntries.map((e, i) => (
             <div key={i} style={{ marginBottom: "0.8mm" }}>
-              <div style={{ fontWeight: 700 }}>{formatWibDateTime(e.at)}</div>
               {e.action === "approve" ? (
                 <div>Approved by {e.by}</div>
               ) : e.action === "reject" ? (
@@ -181,14 +189,40 @@ export default function PdfDoc({ data }: { data: PdfDocData }) {
               ) : (
                 <div>Re-Submitted by ({e.by})</div>
               )}
+              <div style={{ fontWeight: 700 }}>{formatLocalDateId(e.at)}</div>
+              <div>{formatLocalTimeId(e.at)}</div>
             </div>
           ))}
         </div>
       </div>
+
+      {data.flyerName ? (
+        <div className="doc-print-sheet" style={{ marginTop: "4mm" }}>
+          <div className="doc-pers" style={{ marginTop: 0 }}>
+            HALAMAN 2 — FLYER EVENT: {data.flyerName}
+          </div>
+          <div style={{ marginTop: "3mm", textAlign: "center" }}>
+            {data.flyerPreviewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={data.flyerPreviewUrl}
+                alt={`Flayer event ${data.flyerName}`}
+                style={{ maxWidth: "100%", maxHeight: "165mm", margin: "0 auto", objectFit: "contain" }}
+              />
+            ) : (
+              <p style={{ fontSize: "8pt", color: "#555" }}>
+                File flayer: {data.flyerName} (ditampilkan di halaman 2 PDF final).
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-export function watermarkForRequest(r: Pick<AppRequest, "status" | "history">) {
+export function watermarkForRequest(
+  r: Pick<AppRequest, "status" | "history" | "kategori" | "buktiTransferFileId">,
+) {
   return watermarkOf(r);
 }

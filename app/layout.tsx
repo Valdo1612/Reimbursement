@@ -49,13 +49,35 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+/** Host Clerk frontend (dari publishable key) untuk preconnect agar Clerk cepat siap. */
+function clerkFrontendHost(): string | null {
+  const pk = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || "";
+  const parts = pk.split("_");
+  if (parts.length >= 3) {
+    try {
+      const host = Buffer.from(parts[2], "base64").toString("utf8").replace(/\$$/, "");
+      if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return host;
+    } catch {
+      // abaikan
+    }
+  }
+  return null;
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const clerkHost = clerkFrontendHost();
   return (
     <ClerkProvider>
       <html lang="id" className={`${jakarta.variable} ${sora.variable}`} suppressHydrationWarning>
         <head>
+          {clerkHost ? (
+            <>
+              <link rel="preconnect" href={`https://${clerkHost}`} crossOrigin="anonymous" />
+              <link rel="dns-prefetch" href={`https://${clerkHost}`} />
+            </>
+          ) : null}
           <script
             dangerouslySetInnerHTML={{
               __html: `try{var t=localStorage.getItem('asnet-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;}}catch(e){}`,

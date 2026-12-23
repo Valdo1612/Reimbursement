@@ -158,6 +158,12 @@ export default function RequestForm({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ nomor: string; pdfFileId: string | null } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [flyerFile, setFlyerFile] = useState<File | null>(null);
+  const [flyerPreview, setFlyerPreview] = useState<string | null>(null);
+  const [existingFlyer, setExistingFlyer] = useState<{ id: string; name: string } | null>(
+    initial?.flyerFileId ? { id: initial.flyerFileId, name: initial.flyerNama || "flayer" } : null,
+  );
+  const [flyerHapus, setFlyerHapus] = useState(false);
 
   const previewNomor = initial?.no ?? nomorPlaceholder(kategori, today);
   const tanggalPengajuan = initial?.tanggalPengajuan ?? today;
@@ -203,6 +209,29 @@ export default function RequestForm({
     patchRow(key, { file });
   }
 
+  function handleFlyer(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) return;
+    const okType =
+      ["image/jpeg", "image/jpg", "image/png", "application/pdf"].includes(file.type) ||
+      /\.(jpe?g|png|pdf)$/i.test(file.name);
+    if (!okType) {
+      setError("Flayer harus berupa JPEG/JPG/PNG/PDF.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setError("Ukuran flayer maksimal 4 MB.");
+      e.target.value = "";
+      return;
+    }
+    setError(null);
+    setFlyerFile(file);
+    setFlyerHapus(false);
+    if (file.type.startsWith("image/")) setFlyerPreview(URL.createObjectURL(file));
+    else setFlyerPreview(null);
+  }
+
   function buildForPreview(): PdfDocData | null {
     setError(null);
     if (!keperluan.trim()) {
@@ -236,11 +265,19 @@ export default function RequestForm({
         deskripsi: rowDeskripsi(r),
         qty: Number(r.qty),
         nominal: rowNominal(r),
-        bukti: rowBukti(r),
+        bukti: kategori === "Budgeting" ? "" : rowBukti(r),
       })),
       total: filled.reduce((s, r) => s + rowNominal(r), 0),
       history: initial?.history ?? [],
       watermark: initial ? watermarkForRequest(initial) : null,
+      flyerName:
+        kategori === "Budgeting"
+          ? flyerFile?.name ?? (existingFlyer && !flyerHapus ? existingFlyer.name : null)
+          : null,
+      flyerPreviewUrl:
+        kategori === "Budgeting" && !flyerHapus
+          ? flyerPreview ?? (existingFlyer && /\.(jpe?g|png)$/i.test(existingFlyer.name) ? `/api/files/${existingFlyer.id}` : null)
+          : null,
     };
   }
 
@@ -272,7 +309,7 @@ export default function RequestForm({
         qty: Number(r.qty),
         satuan: Number(r.satuan),
         nominal: rowNominal(r),
-        buktiNama: r.buktiNama.trim() || null,
+        buktiNama: kategori === "Budgeting" ? null : r.file ? r.file.name : r.buktiNama.trim() || null,
         buktiFileId: r.existingBuktiFileId,
       }));
       fd.set("items", JSON.stringify(itemsPayload));
@@ -280,6 +317,10 @@ export default function RequestForm({
         const idx = filled.findIndex((f) => f.key === r.key);
         if (r.file && idx >= 0) fd.set(`bukti_${idx}`, r.file);
       });
+      if (kategori === "Budgeting") {
+        if (flyerFile) fd.set("flyer", flyerFile);
+        else if (flyerHapus) fd.set("flyerHapus", "1");
+      }
 
       const res = await fetch(editing ? `/api/requests/${initial!.id}` : "/api/requests", {
         method: editing ? "PATCH" : "POST",
@@ -476,8 +517,14 @@ export default function RequestForm({
         </div>
 
         <div className="mt-6 flex items-center justify-between gap-2">
-          <h4 className="font-display text-sm font-bold">Rincian Pengeluaran</h4>
-          <span className="text-[11px] muted">Awal 3 baris — tombol + untuk menambah (maks. 10)</span>
+          <h4 className="font-display text-sm font-bold">
+            {kategori === "Budgeting" ? "Rencana Pengeluaran" : "Rincian Pengeluaran"}
+          </h4>
+          <span className="text-[11px] muted">
+            {kategori === "Budgeting"
+              ? "Bukti diisi setelah approval — awal 3 baris, tombol + untuk menambah (maks. 10)"
+              : "Awal 3 baris — tombol + untuk menambah (maks. 10)"}
+          </span>
         </div>
 
         <div className="mt-2 space-y-3">
@@ -664,28 +711,38 @@ export default function RequestForm({
                     <label className={labelCls2}>Total Baris</label>
                     <input className="field2 font-semibold" value={formatRupiah(nominal)} readOnly disabled />
                   </div>
-                  <div className="md:col-span-4">
-                    <label className={labelCls2}>Bukti (JPEG/JPG/PNG/PDF)</label>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/jpg,image/png,application/pdf"
-                      className="field2 text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-gold/20 file:px-2 file:py-1 file:text-[10px] file:font-semibold file:text-gold-soft"
-                      onChange={(e) => handleFile(r.key, e)}
-                    />
-                    <input
-                      className="field2 mt-1.5"
-                      value={r.buktiNama}
-                      onChange={(e) => patchRow(r.key, { buktiNama: e.target.value })}
-                      placeholder={r.file || r.existingBuktiNama ? r.file?.name || r.existingBuktiNama || "" : "Tidak ada Kuitansi, langsung di berikan Cash"}
-                    />
-                    {r.file || r.existingBuktiNama ? (
-                      <p className="mt-1 text-[10px] text-emerald-500">
-                        Bukti: {r.file?.name || r.existingBuktiNama}
+                  {kategori === "Reimburse" ? (
+                    <div className="md:col-span-4">
+                      <label className={labelCls2}>Bukti (JPEG/JPG/PNG/PDF)</label>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/jpg,image/png,application/pdf"
+                        className="field2 text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-gold/20 file:px-2 file:py-1 file:text-[10px] file:font-semibold file:text-gold-soft"
+                        onChange={(e) => handleFile(r.key, e)}
+                      />
+                      <input
+                        className="field2 mt-1.5"
+                        value={r.buktiNama}
+                        onChange={(e) => patchRow(r.key, { buktiNama: e.target.value })}
+                        placeholder={r.file || r.existingBuktiNama ? r.file?.name || r.existingBuktiNama || "" : "Tidak ada Kuitansi, langsung di berikan Cash"}
+                      />
+                      {r.file || r.existingBuktiNama ? (
+                        <p className="mt-1 text-[10px] text-emerald-500">
+                          Bukti: {r.file?.name || r.existingBuktiNama}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-[10px] muted">Tanpa kuitansi: tulis keterangan di bar atas.</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="md:col-span-4">
+                      <label className={labelCls2}>Bukti</label>
+                      <p className="rounded-xl border px-3 py-2 text-[11px] leading-relaxed muted" style={{ borderColor: "var(--line)" }}>
+                        Bukti tidak diisi saat pengajuan Budgeting. Bukti diupload user setelah
+                        HRD/Finance melakukan Approval (menu Pending Proof Required).
                       </p>
-                    ) : (
-                      <p className="mt-1 text-[10px] muted">Tanpa kuitansi: tulis keterangan di bar atas.</p>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -701,6 +758,55 @@ export default function RequestForm({
             <span className="font-display text-xl font-bold tx-gold">{formatRupiah(total)}</span>
           </p>
         </div>
+
+        {kategori === "Budgeting" ? (
+          <div className="panel mt-4 p-4">
+            <h4 className="font-display text-sm font-bold">Flayer Event (tidak wajib)</h4>
+            <p className="mt-1 text-[11px] muted">
+              Upload flayer event berupa JPG/JPEG/PNG/PDF (maks. 4 MB). Bila diupload, flayer tampil di
+              halaman kedua PDF. Bukti Transfer dari HRD/Finance akan ditempel di halaman yang sama.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <input
+                id="budgeting-flyer"
+                type="file"
+                accept="image/jpeg,image/jpg,image/png,application/pdf"
+                className="field2 text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-gold/20 file:px-2 file:py-1 file:text-[10px] file:font-semibold file:text-gold-soft"
+                onChange={handleFlyer}
+              />
+              <div className="text-[11px] leading-relaxed">
+                {flyerFile ? (
+                  <span className="text-emerald-500">Flayer dipilih: {flyerFile.name}</span>
+                ) : existingFlyer && !flyerHapus ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-emerald-500">Flayer tersimpan: {existingFlyer.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExistingFlyer(null);
+                        setFlyerHapus(true);
+                        setFlyerPreview(null);
+                      }}
+                      className="text-red-400 underline"
+                    >
+                      Hapus flayer
+                    </button>
+                  </span>
+                ) : (
+                  <span className="muted">Belum ada flayer event.</span>
+                )}
+              </div>
+            </div>
+            {flyerPreview ? (
+              <img
+                src={flyerPreview}
+                alt="Pratinjau flayer event"
+                className="mt-3 max-h-48 w-auto rounded-xl border object-contain"
+                style={{ borderColor: "var(--line)" }}
+              />
+            ) : null}
+          </div>
+        ) : null}
 
         {error ? <Toast message={error} tone="error" /> : null}
 

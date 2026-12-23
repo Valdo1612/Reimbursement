@@ -109,7 +109,7 @@ create table if not exists requests (
   tanggal_pengeluaran date,              -- a6
   total_nominal bigint not null default 0 check (total_nominal >= 0), -- c1
   status text not null default 'pending_hrd'
-    check (status in ('pending_hrd', 'pending_finance', 'approved_finance', 'done', 'rejected')),
+    check (status in ('pending_hrd', 'pending_finance', 'approved_finance', 'pending_proof', 'proof_uploaded', 'done', 'rejected')),
   rejected_by text check (rejected_by in ('HRD', 'Finance', 'Super Admin')),
   reject_reason text,
   -- id file di Convex File Storage
@@ -153,7 +153,8 @@ create table if not exists request_events (
   actor_role text not null,
   aksi text not null check (aksi in (
     'submit', 'approve_hrd', 'reject_hrd', 'approve_finance', 'reject_finance',
-    'upload_bukti', 'cancel_reject', 'resubmit', 'superadmin_approve', 'superadmin_reject'
+    'upload_bukti', 'cancel_reject', 'resubmit', 'superadmin_approve', 'superadmin_reject',
+    'confirm_proof', 'edit'
   )),
   catatan text,
   created_at timestamptz not null default now()
@@ -189,10 +190,20 @@ create table if not exists files (
 alter table users add column if not exists password_plain text;
 alter table users add column if not exists signature_name text;
 alter table requests add column if not exists bukti_transfer_nama text;
+alter table requests add column if not exists bukti_transfer_at text;
+alter table requests add column if not exists bukti_transfer_by text;
+alter table requests add column if not exists bukti_transfer_actor text;
+alter table requests add column if not exists bukti_transfer_actor_id uuid;
+alter table requests add column if not exists flyer_file_id text;
+alter table requests add column if not exists flyer_nama text;
 alter table requests add column if not exists decision_history jsonb not null default '[]'::jsonb;
 alter table users alter column phone drop not null;
+alter table requests drop constraint if exists requests_status_check;
+alter table requests add constraint requests_status_check check (status in (
+  'pending_hrd','pending_finance','approved_finance','pending_proof','proof_uploaded','done','rejected'
+));
 alter table request_events drop constraint if exists request_events_aksi_check;
 alter table request_events add constraint request_events_aksi_check check (aksi in (
   'submit','approve_hrd','reject_hrd','approve_finance','reject_finance',
-  'upload_bukti','cancel_reject','resubmit','superadmin_approve','superadmin_reject','edit'
+  'upload_bukti','cancel_reject','resubmit','superadmin_approve','superadmin_reject','edit','confirm_proof'
 ));

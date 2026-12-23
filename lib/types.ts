@@ -17,6 +17,8 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
   pekerja: [
     { key: "pengajuan", label: "Pengajuan" },
     { key: "diterima", label: "Pengajuan di Terima" },
+    { key: "approve_budgeting", label: "Approve Budgeting" },
+    { key: "pending_proof", label: "Pending Proof Required" },
     { key: "selesai", label: "Pengajuan Selesai" },
     { key: "ditolak", label: "Pengajuan di Tolak" },
   ],
@@ -24,22 +26,25 @@ export const MENUS_BY_ROLE: Record<Role, MenuDef[]> = {
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
-    { key: "upload", label: "Upload Bukti Transfer", soon: true },
-    { key: "selesai", label: "Selesai", soon: true },
+    { key: "upload", label: "Upload Bukti Transfer" },
+    { key: "pending_proof", label: "Pending Proof Required for Budgeting" },
+    { key: "selesai", label: "Selesai" },
   ],
   finance: [
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
-    { key: "upload", label: "Upload Bukti Transfer", soon: true },
-    { key: "selesai", label: "Selesai", soon: true },
+    { key: "upload", label: "Upload Bukti Transfer" },
+    { key: "pending_proof", label: "Pending Proof Required for Budgeting" },
+    { key: "selesai", label: "Selesai" },
   ],
   hrd_finance: [
     { key: "pengajuan", label: "Pengajuan" },
     { key: "approval", label: "Approval" },
     { key: "reject", label: "Reject" },
-    { key: "upload", label: "Upload Bukti Transfer", soon: true },
-    { key: "selesai", label: "Selesai", soon: true },
+    { key: "upload", label: "Upload Bukti Transfer" },
+    { key: "pending_proof", label: "Pending Proof Required for Budgeting" },
+    { key: "selesai", label: "Selesai" },
   ],
   superadmin: [
     { key: "home", label: "Home" },
@@ -74,6 +79,8 @@ export type Status =
   | "pending_hrd"
   | "pending_finance"
   | "approved_finance"
+  | "pending_proof"
+  | "proof_uploaded"
   | "done"
   | "rejected";
 export type RejectedBy = "HRD" | "Finance" | "Super Admin";
@@ -138,27 +145,41 @@ export type AppRequest = {
   status: Status;
   rejectedBy: RejectedBy | null;
   pdfFileId: string | null;
+  flyerFileId: string | null;
+  flyerNama: string | null;
   buktiTransferFileId: string | null;
   buktiTransferNama: string | null;
+  buktiTransferAt: string | null;
+  buktiTransferBy: string | null;
+  buktiTransferActor: RejectedBy | null;
+  buktiTransferActorId: string | null;
   history: DecisionEntry[];
   items: RequestItem[];
   createdAt: string;
   updatedAt: string;
 };
 
-export function statusLabel(r: Pick<AppRequest, "status" | "rejectedBy">): string {
+export function statusLabel(r: Pick<AppRequest, "status" | "rejectedBy" | "kategori">): string {
   switch (r.status) {
     case "pending_hrd":
       return "Menunggu Approval HRD";
     case "pending_finance":
       return "Disetujui HRD — menunggu Approval Finance";
     case "approved_finance":
-      return "Disetujui Finance — siap dibayar";
+      return r.kategori === "Reimburse"
+        ? "Disetujui Finance — menunggu Upload Bukti Transfer"
+        : "Disetujui — siap dibayar";
+    case "pending_proof":
+      return "Approve Budgeting — Pending Proof Required";
+    case "proof_uploaded":
+      return "Bukti terunggah — menunggu CONFIRM PROOF";
     case "done":
-      return "Bukti transfer terunggah — Selesai";
+      return r.kategori === "Budgeting"
+        ? "Proof dikonfirmasi — Selesai"
+        : "Bukti transfer terunggah — Selesai";
     case "rejected":
       return r.rejectedBy ? `Ditolak ${r.rejectedBy}` : "Ditolak";
   }
 }
 
-export type PdfWatermark = "rejected" | "resubmitted" | null;
+export type PdfWatermark = "rejected" | "resubmitted" | "proof_required" | "paid" | null;

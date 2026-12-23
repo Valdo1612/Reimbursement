@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { formatRupiah, formatTanggal } from "@/lib/format";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { formatRupiah, formatTanggal, localIsoNow } from "@/lib/format";
 import { roleLabel, type AppRequest, type Kategori } from "@/lib/types";
 import {
   ApproveFlipButton,
@@ -76,7 +76,7 @@ async function savePdfAsPict(fileId: string, fileName: string): Promise<string |
 }
 
 /** Pratinjau PDF dirender ke canvas (iframe diblokir X-Frame-Options: DENY). */
-function PdfCanvasPreview({ fileId, title }: { fileId: string; title: string }) {
+export function PdfCanvasPreview({ fileId, title }: { fileId: string; title: string }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -154,15 +154,29 @@ export default function ApprovalPanel({
   requests: AppRequest[];
   onChanged: () => Promise<void> | void;
 }) {
-  const [filter, setFilter] = useState<"all" | Kategori>("all");
+  const [filter, setFilter] = useState<"all" | Kategori>(menuKey === "reject" ? "Reimburse" : "all");
   const [queryNama, setQueryNama] = useState("");
   const [queryDivisi, setQueryDivisi] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [approvalFile, setApprovalFile] = useState<File | null>(null);
+  const [approvalFileErr, setApprovalFileErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const [pdfTarget, setPdfTarget] = useState<AppRequest | null>(null);
   const [pictMsg, setPictMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFilter(menuKey === "reject" ? "Reimburse" : "all");
+    setSelected(new Set());
+    setConfirm(null);
+  }, [menuKey, role]);
+
+  function openConfirm(state: ConfirmState) {
+    setApprovalFile(null);
+    setApprovalFileErr(null);
+    setConfirm(state);
+  }
 
   // HRD & Finance: satu akun menangani tahap HRD (pending_hrd) lalu Finance (pending_finance).
   const stages: string[] = useMemo(
@@ -201,6 +215,39 @@ export default function ApprovalPanel({
   const visibleIds = rows.map((r) => r.id);
   const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
 
+  // Approval Budgeting tahap Finance wajib menyertakan file Bukti Transfer.
+  const confirmRows = confirm ? requests.filter((r) => confirm.ids.includes(r.id)) : [];
+  const needsBukti =
+    Boolean(confirm) &&
+    menuKey === "approval" &&
+    confirm?.kind === "approve" &&
+    confirmRows.some((r) => r.kategori === "Budgeting" && r.status === "pending_finance");
+
+  function onApprovalFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    setApprovalFileErr(null);
+    if (!file) {
+      setApprovalFile(null);
+      return;
+    }
+    const okType =
+      ["image/jpeg", "image/jpg", "image/png", "application/pdf"].includes(file.type) ||
+      /\.(jpe?g|png|pdf)$/i.test(file.name);
+    if (!okType) {
+      setApprovalFileErr("Bukti Transfer harus JPG/JPEG/PNG/PDF.");
+      e.target.value = "";
+      setApprovalFile(null);
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setApprovalFileErr("Ukuran Bukti Transfer maksimal 4 MB.");
+      e.target.value = "";
+      setApprovalFile(null);
+      return;
+    }
+    setApprovalFile(file);
+  }
+
   function toggle(id: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -221,17 +268,33 @@ export default function ApprovalPanel({
 
   async function applyConfirm() {
     if (!confirm) return;
+    if (needsBukti && !approvalFile) {
+      setApprovalFileErr("Bukti Transfer wajib diupload untuk Approval Budgeting.");
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
       let action: "approve" | "reject" | "resubmit";
       if (menuKey === "reject") action = "resubmit";
       else action = confirm.kind;
-      const res = await fetch("/api/requests/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: confirm.ids, action }),
-      });
+      // Waktu lokal perangkat (ISO 8601 + offset) saat tombol konfirmasi dieksekusi.
+      const at = localIsoNow();
+      let res: Response;
+      if (approvalFile || needsBukti) {
+        const fd = new FormData();
+        fd.set("ids", JSON.stringify(confirm.ids));
+        fd.set("action", action);
+        fd.set("at", at);
+        if (approvalFile) fd.set("bukti", approvalFile);
+        res = await fetch("/api/requests/bulk", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/requests/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: confirm.ids, action, at }),
+        });
+      }
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
@@ -244,9 +307,13 @@ export default function ApprovalPanel({
       const failed = (data.results ?? []).filter((r) => !r.ok);
       const okCount = (data.results ?? []).filter((r) => r.ok).length;
       const who = roleLabel[role];
+      const anyBudgetFinal =
+        action === "approve" && confirmRows.some((r) => r.kategori === "Budgeting" && r.status === "pending_finance");
       const text =
         action === "approve"
-          ? `${okCount} pengajuan di-approve oleh ${who}.`
+          ? anyBudgetFinal
+            ? `${okCount} pengajuan di-approve oleh ${who}. Pengajuan Budgeting masuk "Pending Proof Required for Budgeting".`
+            : `${okCount} pengajuan di-approve oleh ${who}.`
           : action === "reject"
             ? `${okCount} pengajuan di-reject oleh ${who}. Status menjadi "Pengajuan di Tolak".`
             : `${okCount} pengajuan di-re-submit oleh ${who}. Status kembali PENDING.`;
@@ -297,7 +364,9 @@ export default function ApprovalPanel({
             label="Reimbursement Approve"
             value={
               requests.filter(
-                (r) => r.kategori === "Reimburse" && (r.status === "approved_finance" || r.status === "done"),
+                (r) =>
+                  r.kategori === "Reimburse" &&
+                  (r.status === "approved_finance" || r.status === "done"),
               ).length
             }
             hint="Sudah di-approve HRD dan Finance"
@@ -307,7 +376,12 @@ export default function ApprovalPanel({
             label="Budgeting Approve"
             value={
               requests.filter(
-                (r) => r.kategori === "Budgeting" && (r.status === "approved_finance" || r.status === "done"),
+                (r) =>
+                  r.kategori === "Budgeting" &&
+                  (r.status === "approved_finance" ||
+                    r.status === "pending_proof" ||
+                    r.status === "proof_uploaded" ||
+                    r.status === "done"),
               ).length
             }
             hint="Sudah di-approve HRD dan Finance"
@@ -317,13 +391,13 @@ export default function ApprovalPanel({
       ) : (
         <div className="grid gap-4 sm:grid-cols-3">
           <CounterCard
-            label="Cancel Reimbursement"
+            label="Pengajuan Reimburse di Tolak"
             value={baseRows.filter((r) => r.kategori === "Reimburse").length}
             hint="Pengajuan Reimburse yang ditolak — bisa di-re-submit"
             tone="red"
           />
           <CounterCard
-            label="Cancel Budgeting"
+            label="Pengajuan Budgeting di Tolak"
             value={baseRows.filter((r) => r.kategori === "Budgeting").length}
             hint="Pengajuan Budgeting yang ditolak — bisa di-re-submit"
             tone="red"
@@ -341,19 +415,44 @@ export default function ApprovalPanel({
       <div className="panel-solid mt-4 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5" style={{ borderColor: "var(--line)" }}>
           <span className="mr-1 text-[11px] font-semibold tracking-wider uppercase soft">Box Filter</span>
-          {(["all", "Reimburse", "Budgeting"] as const).map((f) => (
-            <PressButton
-              key={f}
-              size="sm"
-              variant={filter === f ? "gold" : "ghost"}
-              onClick={() => {
-                setFilter(f);
-                setSelected(new Set());
-              }}
-            >
-              {f === "all" ? "Semua" : f}
-            </PressButton>
-          ))}
+          {menuKey === "reject" ? (
+            <>
+              <PressButton
+                size="sm"
+                variant={filter === "Reimburse" ? "gold" : "ghost"}
+                onClick={() => {
+                  setFilter("Reimburse");
+                  setSelected(new Set());
+                }}
+              >
+                Pengajuan Reimburse di Tolak
+              </PressButton>
+              <PressButton
+                size="sm"
+                variant={filter === "Budgeting" ? "gold" : "ghost"}
+                onClick={() => {
+                  setFilter("Budgeting");
+                  setSelected(new Set());
+                }}
+              >
+                Pengajuan Budgeting di Tolak
+              </PressButton>
+            </>
+          ) : (
+            (["all", "Reimburse", "Budgeting"] as const).map((f) => (
+              <PressButton
+                key={f}
+                size="sm"
+                variant={filter === f ? "gold" : "ghost"}
+                onClick={() => {
+                  setFilter(f);
+                  setSelected(new Set());
+                }}
+              >
+                {f === "all" ? "Semua" : f}
+              </PressButton>
+            ))
+          )}
           <span className="ml-auto text-[11px] soft">{rows.length} data</span>
         </div>
 
@@ -374,12 +473,12 @@ export default function ApprovalPanel({
                 <>
                   <ApproveFlipButton
                     label={`Approve ${selected.size} list`}
-                    onApprove={() => setConfirm({ kind: "approve", ids: [...selected], bulk: true })}
+                    onApprove={() => openConfirm({ kind: "approve", ids: [...selected], bulk: true })}
                   />
                   <PressButton
                     size="sm"
                     variant="red"
-                    onClick={() => setConfirm({ kind: "reject", ids: [...selected], bulk: true })}
+                    onClick={() => openConfirm({ kind: "reject", ids: [...selected], bulk: true })}
                   >
                     ✕ Reject {selected.size} list
                   </PressButton>
@@ -388,7 +487,7 @@ export default function ApprovalPanel({
                 <PressButton
                   size="sm"
                   variant="gold"
-                  onClick={() => setConfirm({ kind: "resubmit", ids: [...selected], bulk: true })}
+                  onClick={() => openConfirm({ kind: "resubmit", ids: [...selected], bulk: true })}
                 >
                   ⟳ Cancel Reject {selected.size} list
                 </PressButton>
@@ -494,13 +593,13 @@ export default function ApprovalPanel({
                             <>
                               <ApproveFlipButton
                                 onApprove={() => {
-                                  setConfirm({ kind: "approve", ids: [r.id], bulk: false });
+                                  openConfirm({ kind: "approve", ids: [r.id], bulk: false });
                                 }}
                               />
                               <PressButton
                                 size="sm"
                                 variant="red"
-                                onClick={() => setConfirm({ kind: "reject", ids: [r.id], bulk: false })}
+                                onClick={() => openConfirm({ kind: "reject", ids: [r.id], bulk: false })}
                               >
                                 ✕ Reject
                               </PressButton>
@@ -509,7 +608,7 @@ export default function ApprovalPanel({
                             <PressButton
                               size="sm"
                               variant="gold"
-                              onClick={() => setConfirm({ kind: "resubmit", ids: [r.id], bulk: false })}
+                              onClick={() => openConfirm({ kind: "resubmit", ids: [r.id], bulk: false })}
                             >
                               ⟳ Cancel Reject
                             </PressButton>
@@ -528,13 +627,39 @@ export default function ApprovalPanel({
       <ConfirmDialog
         open={Boolean(confirm)}
         question={question}
-        hint={confirm ? `${confirm.ids.length} pengajuan dipilih.` : undefined}
+        hint={
+          confirm
+            ? needsBukti
+              ? `${confirm.ids.length} pengajuan dipilih. Approval Budgeting wajib menyertakan file Bukti Transfer (JPG/JPEG/PNG/PDF, maks. 4 MB).`
+              : `${confirm.ids.length} pengajuan dipilih.`
+            : undefined
+        }
         confirmLabel={confirmLabel}
         tone={confirm?.kind === "approve" ? "approve" : confirm?.kind === "reject" ? "reject" : "resubmit"}
         busy={busy}
+        confirmDisabled={Boolean(needsBukti && !approvalFile)}
         onConfirm={() => void applyConfirm()}
         onCancel={() => setConfirm(null)}
-      />
+      >
+        {needsBukti ? (
+          <div>
+            <label htmlFor="approval-bukti" className="mb-1.5 block text-[11px] font-semibold tx-gold">
+              Bukti Transfer (wajib) — akan tampil di halaman ke-2 PDF dengan watermark PROOF REQUIRED
+            </label>
+            <input
+              id="approval-bukti"
+              type="file"
+              accept="image/jpeg,image/jpg,image/png,application/pdf"
+              className="field2 text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-gold/20 file:px-2 file:py-1 file:text-[10px] file:font-semibold file:text-gold-soft"
+              onChange={onApprovalFile}
+            />
+            {approvalFile ? (
+              <p className="mt-1.5 text-[11px] text-emerald-500">File dipilih: {approvalFile.name}</p>
+            ) : null}
+            {approvalFileErr ? <Toast message={approvalFileErr} tone="error" /> : null}
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <SideDrawer
         open={Boolean(pdfTarget)}
@@ -577,7 +702,7 @@ export default function ApprovalPanel({
               </a>
             </div>
             {pictMsg ? <Toast message={pictMsg} tone={pictMsg.startsWith("Gagal") ? "error" : "ok"} /> : null}
-            <PdfCanvasPreview key={pdfTarget.id} fileId={pdfTarget.pdfFileId} title={pdfTarget.no} />
+            <PdfCanvasPreview key={`${pdfTarget.id}-${pdfTarget.pdfFileId}`} fileId={pdfTarget.pdfFileId} title={pdfTarget.no} />
           </div>
         ) : null}
       </SideDrawer>

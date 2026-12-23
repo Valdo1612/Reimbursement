@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { parseItemsFromForm } from "@/lib/parse-request";
+import { parseItemsFromForm, parseOptionalFile } from "@/lib/parse-request";
 import { updateRequestByOwner, updateRequestItemsBySuperAdmin } from "@/lib/workflow";
 
 export const runtime = "nodejs";
@@ -47,11 +47,15 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   const parsed = await parseItemsFromForm(fd);
   if (!parsed.items) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const flyer = await parseOptionalFile(fd, "flyer");
+  if (flyer.error) return NextResponse.json({ error: flyer.error }, { status: 400 });
   const res = await updateRequestByOwner(user, id, {
     keperluan,
     nik,
     tanggalPengeluaran,
     items: parsed.items,
+    flyer: flyer.file ?? null,
+    flyerHapus: String(fd.get("flyerHapus") || "") === "1",
   });
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
   return NextResponse.json(res);

@@ -277,10 +277,10 @@ export function GlassSelect({
     const width = Math.min(Math.max(r.width, 180), vw - 16);
     const left = Math.max(8, Math.min(r.left, vw - width - 8));
     if (up) {
-      const maxHeight = Math.max(120, Math.min(320, above - 6));
+      const maxHeight = Math.max(150, Math.min(360, above - 6));
       setPos({ left, width, bottom: vh - r.top + 6, maxHeight });
     } else {
-      const maxHeight = Math.max(120, Math.min(320, below - 6));
+      const maxHeight = Math.max(150, Math.min(360, below - 6));
       setPos({ left, width, top: r.bottom + 6, maxHeight });
     }
   }, []);
@@ -298,8 +298,11 @@ export function GlassSelect({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
-    const onMove = () => {
-      // Panel fixed bisa lepas posisi saat halaman digulir; cukup tutup.
+    const onMove = (e: Event) => {
+      // Scroll di dalam panel pilihan sendiri (scroll up/down daftar) JANGAN menutup panel.
+      const t = e.target;
+      if (t instanceof Node && (listRef.current?.contains(t) || btnRef.current?.contains(t))) return;
+      // Halaman di belakang digulir: panel fixed bisa lepas posisi, jadi tutup.
       close();
     };
     document.addEventListener("pointerdown", onDown, true);
@@ -321,6 +324,15 @@ export function GlassSelect({
     setActive(selectedIndex >= 0 ? selectedIndex : firstEnabled);
     setOpen(true);
   }
+
+  // Opsi aktif selalu ikut terlihat saat navigasi keyboard maupun saat panel dibuka.
+  useEffect(() => {
+    if (!open || active < 0) return;
+    const el = document.getElementById(`${uid}-opt-${active}`);
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [open, active, uid]);
 
   function choose(o: GlassOption) {
     if (o.disabled) return;
@@ -410,6 +422,7 @@ export function GlassSelect({
               aria-label={ariaLabel}
               tabIndex={-1}
               className="glass-select-panel"
+              onWheel={(e) => e.stopPropagation()}
               style={{
                 left: pos.left,
                 width: pos.width,
@@ -522,7 +535,7 @@ export function HiddenMoney({ value, defaultHidden = true }: { value: number; de
   );
 }
 
-export function ProgressIndicators({ request }: { request: Pick<AppRequest, "status" | "rejectedBy"> }) {
+export function ProgressIndicators({ request }: { request: Pick<AppRequest, "status" | "rejectedBy" | "kategori"> }) {
   const steps = progressSteps(request);
   return (
     <div className="progress-steps" aria-label={`Status: ${statusLabel(request)}`}>
@@ -549,6 +562,8 @@ export function ConfirmDialog({
   confirmLabel,
   tone,
   busy,
+  confirmDisabled,
+  children,
   onConfirm,
   onCancel,
 }: {
@@ -558,6 +573,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   tone: "approve" | "reject" | "resubmit";
   busy?: boolean;
+  confirmDisabled?: boolean;
+  children?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -580,8 +597,9 @@ export function ConfirmDialog({
         </p>
         <h3 className="mt-2 font-display text-2xl leading-snug font-bold">“{question}”</h3>
         {hint ? <p className="mt-2 text-xs muted">{hint}</p> : null}
+        {children ? <div className="mt-4">{children}</div> : null}
         <div className="mt-7 grid gap-3">
-          <BurstButton variant={variant} onClick={onConfirm} disabled={busy} className="w-full justify-center py-3 text-sm">
+          <BurstButton variant={variant} onClick={onConfirm} disabled={busy || confirmDisabled} className="w-full justify-center py-3 text-sm">
             {busy ? "Memproses…" : `✔ ${confirmLabel}`}
           </BurstButton>
           <PressButton variant="ghost" onClick={onCancel} disabled={busy} className="w-full justify-center py-3 text-sm">

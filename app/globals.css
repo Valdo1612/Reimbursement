@@ -297,6 +297,12 @@
   position: fixed;
   z-index: 130;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(246, 181, 30, 0.55) transparent;
   padding: 0.35rem;
   border-radius: 1rem;
   border: 1px solid rgba(246, 181, 30, 0.38);
@@ -313,6 +319,13 @@
   from { opacity: 0; transform: translateY(-4px) scale(0.985); }
   to { opacity: 1; transform: none; }
 }
+.glass-select-panel::-webkit-scrollbar { width: 6px; }
+.glass-select-panel::-webkit-scrollbar-track { background: transparent; }
+.glass-select-panel::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(246, 181, 30, 0.5);
+}
+.glass-select-panel::-webkit-scrollbar-thumb:hover { background: rgba(246, 181, 30, 0.75); }
 .glass-select-option {
   display: flex;
   align-items: center;
@@ -732,6 +745,8 @@
 }
 .doc-print-sheet .doc-wm.rejected { color: rgba(200, 20, 20, 0.16); }
 .doc-print-sheet .doc-wm.resubmitted { color: rgba(80, 80, 80, 0.13); }
+.doc-print-sheet .doc-wm.proof_required { color: rgba(200, 25, 25, 0.17); font-size: 52pt; }
+.doc-print-sheet .doc-wm.paid { color: rgba(13, 115, 41, 0.18); }
 
 @media print {
   @page {

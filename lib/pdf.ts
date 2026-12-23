@@ -10,7 +10,13 @@ import {
 } from "pdf-lib";
 import { LOGO_JPG_BASE64 } from "./pdf-assets";
 import type { DecisionEntry, Kategori } from "./types";
-import { formatNomor, formatRupiah, formatTanggal, formatWibDateTime } from "./format";
+import {
+  formatLocalDateId,
+  formatLocalTimeId,
+  formatNomor,
+  formatRupiah,
+  formatTanggal,
+} from "./format";
 
 export type PdfItem = {
   tanggal: string;
@@ -19,6 +25,22 @@ export type PdfItem = {
   qty: number;
   nominal: number;
   bukti: string;
+  buktiFileId?: string | null;
+};
+
+export type PdfFileData = {
+  name: string;
+  mime: string;
+  data: Uint8Array;
+};
+
+export type PdfTransfer = {
+  fileId: string;
+  name: string;
+  at: string;
+  by: string;
+  actor: "HRD" | "Finance" | "Super Admin";
+  actorId?: string;
 };
 
 export type PdfInput = {
@@ -34,7 +56,11 @@ export type PdfInput = {
   total: number;
   history: DecisionEntry[];
   signatures: Record<string, Uint8Array>;
-  watermark: "rejected" | "resubmitted" | null;
+  watermark: "rejected" | "resubmitted" | "proof_required" | "paid" | null;
+  files?: Record<string, PdfFileData>;
+  flyerFileId?: string | null;
+  flyerNama?: string | null;
+  transfer?: PdfTransfer | null;
 };
 
 const PAGE_W = 841.89;
@@ -94,6 +120,12 @@ function wrap(font: PDFFont, text: string, size: number, maxWidth: number, maxLi
   return lines;
 }
 
+function isPdfFile(f: PdfFileData): boolean {
+  if ((f.mime || "").toLowerCase().includes("pdf")) return true;
+  const d = f.data;
+  return d.length > 3 && d[0] === 0x25 && d[1] === 0x50 && d[2] === 0x44 && d[3] === 0x46;
+}
+
 export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(clean(input.nomor));
@@ -113,6 +145,7 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
       // tanda tangan rusak: lewati
     }
   }
+  const files = input.files ?? {};
 
   const ty = (t: number) => PAGE_H - M - t;
 
@@ -269,7 +302,8 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
       x += cols[4];
       text(formatRupiah(it.nominal), x, cy, { size: 8.2, align: "center", width: cols[5] });
       x += cols[5];
-      const buktiLines = wrap(font, it.bukti || "-", 6.8, cols[6] - 6, 2);
+      const buktiText = it.bukti || "";
+      const buktiLines = wrap(font, buktiText, 6.8, cols[6] - 6, 2);
       if (buktiLines.length === 1) text(buktiLines[0], x + 3, cy, { size: 6.8, color: GRAY });
       else {
         text(buktiLines[0], x + 3, t + 4.5, { size: 6.6, color: GRAY });
@@ -352,63 +386,303 @@ export async function generateRequestPdf(input: PdfInput): Promise<Uint8Array> {
   approvalBox(hrdX, hrdW, "HRD");
   approvalBox(finX, finW, "FINANCE");
 
-  function drawEntries(x: number, w: number, actors: DecisionEntry["actor"][]) {
-    let cursor = boxT + 12 + 11;
-    const bottom = boxT + boxH - 5;
-    for (const e of input.history) {
-      if (!actors.includes(e.actor)) continue;
-      if (cursor > bottom - 9) break;
-      const when = formatWibDateTime(e.at);
-      text(when, x, cursor, { size: 6.9, font: bold, align: "center", width: w });
-      cursor += 8.6;
-      if (e.action === "approve") {
-        const img = e.actorId ? sigImages.get(e.actorId) : undefined;
-        if (img) {
-          if (cursor + 20 > bottom) break;
-          const sigH = Math.min(20, (img.height / img.width) * (w - 14));
-          const sigW = Math.min(w - 14, (img.width / img.height) * 20);
-          page.drawImage(img, {
-            x: M + x + (w - sigW) / 2,
-            y: ty(cursor + sigH),
-            width: sigW,
-            height: sigH,
+  type ColEntry = {
+    kind: "approve" | "reject" | "resubmit" | "transfer";
+    by: string;
+    at: string;
+    actor: string;
+    actorId?: string;
+    actorLabel?: string;
+  };
+  const hrdCol: ColEntry[] = [];
+  const finCol: ColEntry[] = [];
+  for (const e of input.history) {
+    const entry: ColEntry = {
+      kind: e.action,
+      by: e.by,
+      at: e.at,
+      actor: e.actor,
+      actorId: e.actorId,
+    };
+    if (e.actor === "Finance") finCol.push(entry);
+    else if (e.actor === "HRD" || e.actor === "Super Admin") hrdCol.push(entry);
+  }
+
+  const transfer = input.transfer;
+  if (transfer) {
+    const tEntry: ColEntry = {
+      kind: "transfer",
+      by: transfer.by,
+      at: transfer.at,
+      actor: transfer.actor,
+      actorId: transfer.actorId,
+    };
+    if (transfer.actor === "Finance") {
+      // Ganti entri approve Finance dengan entri bukti transfer (tanda tangan + waktu upload).
+      const idx = finCol.findIndex((x) => x.kind === "approve" && x.actor === "Finance");
+      if (idx >= 0) finCol.splice(idx, 1);
+      finCol.push(tEntry);
+    } else if (transfer.actor === "HRD") {
+      const idx = hrdCol.findIndex((x) => x.kind === "approve" && x.actor === "HRD");
+      if (idx >= 0) hrdCol.splice(idx, 1);
+      hrdCol.push(tEntry);
+    } else {
+      hrdCol.push(tEntry);
+    }
+  }
+
+  // Budgeting ditolak: kolom -d1- dan -d2- sama-sama diisi nama penolak + tanggal + jam.
+  const rejectEntry =
+    input.kategori === "Budgeting" && input.watermark === "rejected"
+      ? [...input.history].reverse().find((e) => e.action === "reject")
+      : undefined;
+  if (rejectEntry) {
+    const rej: ColEntry = {
+      kind: "reject",
+      by: rejectEntry.by,
+      at: rejectEntry.at,
+      actor: rejectEntry.actor,
+      actorId: rejectEntry.actorId,
+    };
+    hrdCol.length = 0;
+    finCol.length = 0;
+    hrdCol.push(rej);
+    finCol.push(rej);
+  }
+
+  function drawEntries(x: number, w: number, entries: ColEntry[]) {
+    if (entries.length === 0) return;
+    const bottom = boxT + boxH - 4;
+    let cursor = boxT + 12 + 4;
+    const many = entries.length > 1;
+    const sigMax = entries.length > 2 ? 11 : many ? 15 : 22;
+    const nameSize = entries.length > 2 ? 6 : 6.8;
+    const dateSize = entries.length > 2 ? 5.6 : 6.2;
+    const timeSize = entries.length > 2 ? 5.6 : 6.2;
+
+    for (const e of entries) {
+      const isSign = e.kind === "approve" || e.kind === "transfer";
+      const img = isSign && e.actorId ? sigImages.get(e.actorId) : undefined;
+      const nameText = isSign ? e.by : `${e.kind === "reject" ? "Rejected by" : "Re-Submitted by"} (${e.by})`;
+      const nameLines = wrap(isSign ? bold : font, nameText, nameSize, w - 6, 2);
+      const imgH = img ? Math.min(sigMax, ((img.height / img.width) * (w - 14))) : 0;
+      const estimated = (img ? imgH + 1.5 : 0) + nameLines.length * (nameSize + 2) + (dateSize + 2) + (timeSize + 2) + 3;
+      if (cursor + estimated > bottom + 2) {
+        if (cursor > boxT + 16) break;
+      }
+
+      if (img) {
+        const sigW = Math.min(w - 10, (img.width / img.height) * imgH);
+        page.drawImage(img, {
+          x: M + x + (w - sigW) / 2,
+          y: ty(cursor + imgH),
+          width: sigW,
+          height: imgH,
+        });
+        cursor += imgH + 1.5;
+      }
+      for (const ln of nameLines) {
+        text(ln, x, cursor, { size: nameSize, font: isSign ? bold : font, align: "center", width: w });
+        cursor += nameSize + 2;
+      }
+      text(formatLocalDateId(e.at), x, cursor, { size: dateSize, align: "center", width: w });
+      cursor += dateSize + 2;
+      text(formatLocalTimeId(e.at), x, cursor, { size: timeSize, font: bold, align: "center", width: w });
+      cursor += timeSize + 5;
+    }
+  }
+  drawEntries(hrdX, hrdW, hrdCol);
+  drawEntries(finX, finW, finCol);
+
+  // ==========================================================================
+  // HALAMAN TAMBAHAN: bukti transfer, flayer event, dan lampiran bukti item.
+  // ==========================================================================
+
+  async function embedAnyImage(f: PdfFileData): Promise<PDFImage | null> {
+    try {
+      const mime = (f.mime || "").toLowerCase();
+      const d = f.data;
+      if (mime.includes("png") || (d[0] === 0x89 && d[1] === 0x50)) return await pdf.embedPng(d);
+      if (mime.includes("jpeg") || mime.includes("jpg") || (d[0] === 0xff && d[1] === 0xd8)) return await pdf.embedJpg(d);
+    } catch {
+      // gambar rusak: lewati
+    }
+    return null;
+  }
+
+  function newLandscapePage(): PDFPage {
+    return pdf.addPage([PAGE_W, PAGE_H]);
+  }
+
+  function drawPageHeader(p: PDFPage, label: string) {
+    const hh = 26;
+    p.drawRectangle({ x: M, y: PAGE_H - M - hh, width: W, height: hh, color: GREEN });
+    p.drawText(fit(bold, label, 9.5, W - 16), {
+      x: M + 8,
+      y: PAGE_H - M - hh + 9,
+      size: 9.5,
+      font: bold,
+      color: WHITE,
+    });
+  }
+
+  function contentBox() {
+    const topStrip = 26 + 8;
+    return {
+      x: M,
+      yBottom: M,
+      w: W,
+      h: PAGE_H - M * 2 - topStrip,
+    };
+  }
+
+  function drawImageFit(p: PDFPage, img: PDFImage, box: { x: number; yBottom: number; w: number; h: number }) {
+    const s = Math.min(box.w / img.width, box.h / img.height);
+    const dw = img.width * s;
+    const dh = img.height * s;
+    p.drawImage(img, {
+      x: box.x + (box.w - dw) / 2,
+      y: box.yBottom + (box.h - dh) / 2,
+      width: dw,
+      height: dh,
+    });
+  }
+
+  async function appendPdfFile(f: PdfFileData): Promise<{ first: PDFPage | null; count: number }> {
+    try {
+      const src = await PDFDocument.load(f.data, { ignoreEncryption: true });
+      const copied = await pdf.copyPages(src, src.getPageIndices());
+      let first: PDFPage | null = null;
+      for (const cp of copied) {
+        const added = pdf.addPage(cp);
+        if (!first) first = added;
+      }
+      return { first, count: copied.length };
+    } catch {
+      return { first: null, count: 0 };
+    }
+  }
+
+  function appendTransferOrProofPage(f: PdfFileData, label: string, img: PDFImage) {
+    const p = newLandscapePage();
+    drawPageHeader(p, label);
+    drawImageFit(p, img, contentBox());
+  }
+
+  if (input.kategori === "Budgeting") {
+    // Halaman 2: flayer event (bila ada) + bukti transfer (overlay bila flayer ada).
+    const flyer = input.flyerFileId ? files[input.flyerFileId] : undefined;
+    const transferData = transfer ? files[transfer.fileId] : undefined;
+    let page2: PDFPage | null = null;
+
+    if (flyer) {
+      const flyerImg = await embedAnyImage(flyer);
+      if (flyerImg) {
+        page2 = newLandscapePage();
+        drawPageHeader(page2, `HALAMAN 2 - FLYER EVENT: ${flyer.name}`);
+        drawImageFit(page2, flyerImg, contentBox());
+      } else if (isPdfFile(flyer)) {
+        const { first } = await appendPdfFile(flyer);
+        page2 = first ?? pdf.getPage(pdf.getPageCount() - 1);
+      }
+    }
+
+    if (transferData) {
+      const tImg = await embedAnyImage(transferData);
+      if (tImg) {
+        if (!page2) {
+          page2 = newLandscapePage();
+          drawPageHeader(page2, `HALAMAN 2 - BUKTI TRANSFER: ${transferData.name}`);
+          drawImageFit(page2, tImg, contentBox());
+        } else {
+          // Flayer sudah ada di halaman 2: tempel bukti transfer di area yang sama (overlay, flayer tidak dihapus).
+          const b = contentBox();
+          const overlayBox = {
+            x: b.x + b.w * 0.11,
+            yBottom: b.yBottom + b.h * 0.11,
+            w: b.w * 0.78,
+            h: b.h * 0.78,
+          };
+          page2.drawRectangle({
+            x: overlayBox.x,
+            y: overlayBox.yBottom,
+            width: overlayBox.w,
+            height: overlayBox.h,
+            borderColor: BORDER,
+            borderWidth: 0.6,
+            opacity: 0,
           });
-          cursor += sigH + 2;
+          drawImageFit(page2, tImg, overlayBox);
         }
-        if (cursor > bottom - 8) break;
-        const label = e.actor === "Super Admin" ? `Approved by Super Admin (${e.by})` : e.by;
-        text(fit(font, label, 7.2, w - 6), x, cursor, { size: 7.2, align: "center", width: w });
-        cursor += 10.5;
-      } else {
-        const prefix = e.action === "reject" ? "Rejected by" : "Re-Submitted by";
-        const lines = wrap(font, `${prefix} (${e.by})`, 7, w - 6, 2);
-        for (const ln of lines) {
-          if (cursor > bottom - 6) break;
-          text(ln, x, cursor, { size: 7, align: "center", width: w });
-          cursor += 8.6;
-        }
-        cursor += 2.5;
+      } else if (isPdfFile(transferData)) {
+        await appendPdfFile(transferData);
+      }
+    }
+  } else if (transfer) {
+    // Reimburse: bukti transfer muncul di halaman berikutnya.
+    const transferData = files[transfer.fileId];
+    if (transferData) {
+      const tImg = await embedAnyImage(transferData);
+      if (tImg) {
+        appendTransferOrProofPage(transferData, `BUKTI TRANSFER: ${transferData.name}`, tImg);
+      } else if (isPdfFile(transferData)) {
+        await appendPdfFile(transferData);
       }
     }
   }
-  drawEntries(hrdX, hrdW, ["HRD", "Super Admin"]);
-  drawEntries(finX, finW, ["Finance"]);
 
-  // --------------------------------------------------------------- watermark
+  // Lampiran bukti per baris (Reimburse sejak pengajuan; Budgeting setelah upload bukti).
+  for (let i = 0; i < input.items.length; i++) {
+    const it = input.items[i];
+    if (!it.buktiFileId) continue;
+    const f = files[it.buktiFileId];
+    if (!f) continue;
+    const label = `LAMPIRAN BUKTI - Baris ${i + 1} - ${f.name}`;
+    const img = await embedAnyImage(f);
+    if (img) {
+      appendTransferOrProofPage(f, label, img);
+    } else if (isPdfFile(f)) {
+      await appendPdfFile(f);
+    }
+  }
+
+  // ------------------------------------------------------------------ watermark (semua halaman)
   if (input.watermark) {
-    const wm = input.watermark === "rejected" ? "Rejected" : "Re-Submitted";
-    const size = 118;
-    const tw = bold.widthOfTextAtSize(wm, size);
-    const color = input.watermark === "rejected" ? rgb(0.78, 0.08, 0.08) : rgb(0.45, 0.45, 0.45);
-    page.drawText(wm, {
-      x: PAGE_W / 2 - (tw / 2) * Math.cos((30 * Math.PI) / 180),
-      y: PAGE_H / 2 - size * 0.32,
-      size,
-      font: bold,
-      color,
-      opacity: input.watermark === "rejected" ? 0.16 : 0.13,
-      rotate: degrees(30),
-    });
+    let wm = "Rejected";
+    let color = rgb(0.78, 0.08, 0.08);
+    let opacity = 0.16;
+    let size = 118;
+    if (input.watermark === "resubmitted") {
+      wm = "Re-Submitted";
+      color = rgb(0.45, 0.45, 0.45);
+      opacity = 0.13;
+      size = 108;
+    } else if (input.watermark === "proof_required") {
+      wm = "PROOF REQUIRED";
+      color = rgb(0.78, 0.1, 0.1);
+      opacity = 0.17;
+      size = 72;
+    } else if (input.watermark === "paid") {
+      wm = "PAID";
+      color = rgb(0.05, 0.45, 0.16);
+      opacity = 0.18;
+      size = 140;
+    }
+    const rad = (32 * Math.PI) / 180;
+    for (const p of pdf.getPages()) {
+      const pw = p.getWidth();
+      const ph = p.getHeight();
+      const tw = bold.widthOfTextAtSize(wm, size);
+      p.drawText(wm, {
+        x: pw / 2 - (tw / 2) * Math.cos(rad) + (size * 0.32) * Math.sin(rad),
+        y: ph / 2 - (tw / 2) * Math.sin(rad) - size * 0.32,
+        size,
+        font: bold,
+        color,
+        opacity,
+        rotate: degrees(32),
+      });
+    }
   }
 
   return pdf.save();

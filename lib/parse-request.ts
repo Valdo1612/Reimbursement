@@ -9,6 +9,16 @@ export async function toUploadedFile(file: File): Promise<UploadedFile> {
   return { name: file.name || "file", mime: file.type || "application/octet-stream", data: buf };
 }
 
+/** Ambil satu file opsional dari FormData (mis. flayer event Budgeting). */
+export async function parseOptionalFile(fd: FormData, field: string): Promise<{ file?: UploadedFile | null; error?: string }> {
+  const f = fd.get(field);
+  if (!f || typeof f === "string" || f.size === 0) return { file: null };
+  if (!isAllowedBukti(f)) {
+    return { error: "File harus berupa JPG/JPEG/PNG/PDF dan maksimal 4 MB." };
+  }
+  return { file: await toUploadedFile(f) };
+}
+
 export function isAllowedBukti(file: File): boolean {
   const okMime = ALLOWED.includes(file.type) || /\.(jpe?g|png|pdf)$/i.test(file.name);
   return okMime && file.size <= MAX_BUKTI;
